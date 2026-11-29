@@ -16,6 +16,7 @@
 
 ## Completed
 
+- **TODO-R6: apply the round-6 eng-review corrections** (done 2026-11-29). `revised-design.md` gained the round-6 changes and a new §25; `requirements-analysis.md` is v1.7 (UD-27). Details and fingerprints: `docs/architecture/plan-review-2026-11-28.md`, "Implementation Tasks (round 6)".
 - **TODO-R5: apply the round-5 eng-review corrections** (done 2026-11-29). `revised-design.md` gained the round-5 changes and a new §24; `requirements-analysis.md` is v1.6 (UD-25, UD-26). Details and fingerprints: `docs/architecture/plan-review-2026-11-28.md`, "Implementation Tasks (round 5)".
 - **TODO-R4: apply the round-4 eng-review corrections** (done 2026-11-29). `revised-design.md` gained the round-4 changes and a new §23; `requirements-analysis.md` is v1.5 (UD-24). Details and fingerprints: `docs/architecture/plan-review-2026-11-28.md`, "Implementation Tasks (round 4)".
 - **TODO-R3: apply the round-3 eng and design corrections** (done 2026-11-29). `revised-design.md` gained the round-3 changes and a new §22; `requirements-analysis.md` is v1.4 (UD-18…UD-23). Details and fingerprints: `docs/architecture/plan-review-2026-11-28.md`, "Implementation Tasks (round 3)".

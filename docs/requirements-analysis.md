@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Status | v1.6 — amended 2026-11-28 by UD-8…UD-14 (architecture review), UD-15…UD-16 (design review) and UD-17 (Codex round-2 review), and 2026-11-29 by UD-18…UD-23 (round-3 eng review), UD-24 (round-4 eng review) and UD-25…UD-26 (round-5 eng review); see `docs/architecture/revised-design.md` §15 and §21–§24. Items marked **P** are proposed defaults: confirm or change them before building the feature they affect. |
+| Status | v1.7 — amended 2026-11-28 by UD-8…UD-14 (architecture review), UD-15…UD-16 (design review) and UD-17 (Codex round-2 review), and 2026-11-29 by UD-18…UD-23 (round-3 eng review), UD-24 (round-4 eng review), UD-25…UD-26 (round-5 eng review) and UD-27 (round-6 eng review); see `docs/architecture/revised-design.md` §15 and §21–§25. Items marked **P** are proposed defaults: confirm or change them before building the feature they affect. |
 | Date | 2026-11-28 |
-| Inputs | `Requirements/ASN - 01.pdf` (A1), `ASN - 02.pdf` (A2), `ASN - 03.pdf` (A3, including mockups A3-M); course slides L1 (Lecture 1 logistics), L8, L21; user decisions UD-1…UD-26 (§11.4) |
+| Inputs | `Requirements/ASN - 01.pdf` (A1), `ASN - 02.pdf` (A2), `ASN - 03.pdf` (A3, including mockups A3-M); course slides L1 (Lecture 1 logistics), L8, L21; user decisions UD-1…UD-27 (§11.4) |
 | Next step | Architecture proposals and approval (AGENTS.md step 3) come before any implementation. |
 
 ## 0. Conventions and glossary
@@ -140,7 +140,7 @@ CAAC's contribution is the cross-tool connection, the personal impact, and human
 | FR-IE-09 | Analysis runs only when a user opens or refreshes a catch-up, requests an explanation, or clicks "Scan discussions" on the Decisions & links screen. A user-initiated run may finish after the request that started it returns; nothing runs without a user request, and there is no scheduled or event-driven processing in this release (resolves X-07; UD-8). | A3§3-F3, A2§6, UD-8 | M | U | I |
 | FR-IE-10 | An assessment is identified by PR, component and a fact key: a digest of the mapped operation's contract diff (the PR's own patch: base side → head; UD-20), a digest of the diff hunks the rules used, the component file blob SHAs, the mapping version and the rules version. An identical fact key returns the stored assessment; a changed fact key marks it "Outdated", re-queues its reviews, and it is re-analyzed on the next catch-up. A prompt or model change regenerates the explanation without re-opening reviews. The PR head SHA is kept for citations and display only (UD-9). | HA-21, UD-9 | M | U | T |
 | FR-IE-11 | During analysis, show the real pipeline stages, e.g. Reading PR diff → Matching component → Drafting impact. | A3§5, A3§6 | M | S | D |
-| FR-IE-12 | Label the PR's state: "May affect — PR open/draft" versus "Affects main — merged". | AMB-18 | M | P | T |
+| FR-IE-12 | Label the PR's state: "May affect — PR open/draft", "Affects main — merged", "Closed — not merged" or "Merged into <branch> — not main" (UD-27). | AMB-18, UD-27 | M | P | T |
 
 ### 2.4 F4 — Decisions and decision-to-PR connection (Must; needs N2, N3)
 | ID | Requirement | Source | Pri | St | Verify |
@@ -569,6 +569,7 @@ Class: B = blocking (now resolved by a user decision) · I = important · O = op
 | UD-24 | (Round-4 eng review D5) Bounded GitHub exception to the within-window fetch rule: in the whitelisted repo only, CAAC may re-read PRs that already have a stored assessment or link for the persona's tasks (PR object, files patch, the contract and the mapped component files at head), so stored results stay current. What the model receives is unchanged. Amends NFR-PR-01. |
 | UD-25 | (Round-5 eng review D1) After a catch-up that was resumed across runs, the persona's last catch-up time moves to the start time (upper bound) of the run that began the resume, not of the run that completed it, so replies posted in between on older threads are read by the next catch-up. Amends SM-6. |
 | UD-26 | (Round-5 eng review D3) Widens UD-24: in the whitelisted repo only, CAAC may re-read any PR that already has a stored assessment or link (PR object, files patch, the contract and the mapped component files at head), for any persona who can see the item, so whoever reviews shared evidence can refresh it. What the model receives is unchanged. Amends NFR-PR-01. |
+| UD-27 | (Round-6 eng review D6) Two more PR-state labels: "Closed — not merged" for a PR closed without merging, and "Merged into <branch> — not main" for a merge into a non-default branch. In both, a cited change is Potentially breaking and an uncited one "Impact uncertain", as for an open PR; only a merge into the default branch is Breaking. Amends FR-IE-12. |
 
 ## 12. Reference scenario (P — derived from the A3 mockups)
 
