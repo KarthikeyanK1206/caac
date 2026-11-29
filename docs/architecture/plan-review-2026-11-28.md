@@ -1,0 +1,2450 @@
+# Eng review: CAAC architecture proposals → revised design
+
+| | |
+|---|---|
+| Target (fixed) | Branch `main` working tree (no commits; every file untracked), narrowed by the owner to the two architecture proposals: `docs/architecture/proposal-claude.md` (**PC**) and `docs/architecture/proposal-codex.md` (**PX**), reviewed against `Requirements/ASN - 01/02/03.pdf` (A1–A3, incl. mockups) and `docs/requirements-analysis.md` (**RA**). |
+| Report file | This plan file (the only writable path in plan mode). |
+| Deliverable after approval | `docs/architecture/revised-design.md` (the owner approves this documentation edit by approving this plan). No application code. |
+| Reviewer bias control | The reviewer (Claude) also wrote PC. Every finding is scored on requirement evidence with file:line receipts, and the scorecard counts flaws found in each proposal. PX was written by Codex, and Codex is also the outside voice, so agreement between PX and the outside voice counts as one datum, not two. |
+| Date | 2026-11-28 (17:55 PST at review start; RA CON-04 plans a same-day build) |
+
+> **What approving this plan does: SAVE ONLY.** It writes these documents into `docs/`, and nothing else:
+> - `docs/architecture/plan-review-2026-11-28.md` (a full copy of this plan);
+> - `docs/architecture/revised-design.md`;
+> - the approved amendments in `docs/requirements-analysis.md`;
+> - the three approved mockups in `docs/architecture/mockups/`;
+> - the completed design review: decisions D1–D11 in revised-design.md §13, requirement amendments UD-15/UD-16, and a new `TODOS.md`.
+>
+> **No application code, no commit, no push, no deployment.** Implementation and the live deployment start only after the owner has reviewed these files (alone or with Codex or other agents) and explicitly says to proceed.
+
+## Context
+
+AGENTS.md step 4 (adversarial architecture review) and step 5 (approval). Two independent proposals exist. They converge on the same topology: one Node.js service, SQLite on a persistent volume, the React SPA on the same origin, user-initiated catch-up with real progress stages, and fixture adapters for the demo and study. The owner asked for a review of both against the original requirements: flaws, missing components, wrong state ownership, coupling, failure scenarios, unnecessary complexity, and requirements neither satisfies. The output is a synthesized, corrected architecture, saved to `docs/architecture/revised-design.md` only after approval.
+
+## Scope record (Scope Challenge B, post-answer)
+
+- **Feature answers:** D6 = A (two increments, fixture-first). No feature cuts proposed. The RA §1.5 Must/Should split is unchanged.
+- **Structure:** D5 = A (smaller arrangement: 7 server modules, 15 tables, one writer per table).
+- **Accepted scope:** the full RA Must scope (F1–F5, FR-SRC, FR-ID, FR-EV-01…05, NFR-DP), delivered as:
+  - **Increment 1 (tonight):** the whole product in fixture mode, end to end, plus the access gate, reset and deployment; the E-6 host check runs alongside WP0.
+  - **Increment 2:** live Slack/GitHub adapters, E-1/E-3/E-4/E-5, record mode, study log.
+- **Pending remedies:** R1–R8, C2–C11.
+- **Scope Challenge result:** scope accepted as-is (the smaller arrangement and the increments preserve scope) → MODE = FULL_REVIEW.
+- **Setup answers (approve no remedies):** D1 = B and D4 = A (telemetry anonymous), D2 = B (skip /office-hours), D3 = A (cross-project learnings on).
+
+## Scope Challenge C: findings
+
+1. **SC-1** [CRITICAL] (confidence: 8/10) `docs/architecture/proposal-claude.md:857`. Quote: "E-1, E-3 + E-4 and E-6 are go/no-go and run first (about 3 h total)". This sits on a same-day build (`requirements-analysis.md:452`: "Build today (2026-11-28)"), and the review started at 17:55 PST. PX uses the same PoC-first order (`proposal-codex.md:231`). **Disposition:** resolved by D6 = A.
+2. **SC-2** [CRITICAL] (8/10) `proposal-claude.md:550`. Quote: "These tests are the merge gate for every work package". With `:596` ("fixtures (via record mode)") and `:610` ("Record mode … writes live LLM outputs … into `fixtures/`"), this is circular: the merge gate needs fixtures, and the fixtures need a working live pipeline. **Disposition:** resolved by D6 = A (hand-written fixtures in Increment 1).
+3. **SC-3** [INFORMATIONAL] (8/10) `proposal-codex.md:110`. Quote: "`sessions`, `request_receipts`, `model_usage` | … mutation idempotency keys or receipts". With `:105-107` (three revision tables), this duplicates version checks plus one audit table: five extra tables for at most 6 users. **Disposition:** resolved by D5 = A.
+4. **SC-4** [INFORMATIONAL] (7/10) `proposal-claude.md:550` makes the golden suite the merge gate, but neither PC §4.14–4.15 nor PX §6 defines CI or a deploy pipeline. **Disposition:** C8 (pending).
+
+## 1. Architecture review
+
+**Two shapes (design-twice).**
+- **Shape 1, pipeline-centric** (PC §4.1, PX §2). The catch-up pipeline fetches, analyzes and upserts decisions, links, assessments, review items and mapping-outdated flags directly. Human commands write the same tables.
+- **Shape 2, command-centric.** Every table has one writer: the command services. The catch-up and any other user-initiated producer call one deep interface, `submitSuggestions(actor='system', epoch, batch)`. Behind it sit deduplication on natural keys, the "AI never overwrites human state" rule, audit rows, reset-epoch fencing and review-item re-queueing.
+- **Pick:** Shape 2 (D5 = A). It hides more policy behind a smaller surface: one call instead of five upsert paths that each re-implement the same four rules.
+
+**Red flags screened:**
+- (5) **Split ownership:** fixed by D5.
+- (6) **Two ways to do one task:** stream plus polling fallback (R5); undo by event versus undo by item (R7).
+- (8) **Hand-synced list:**
+  - the fixture lookup key versus the LLM input hash (C11);
+  - the client re-encoding SM-4 allowed actions (C10).
+- Flags 1–4 and 7: none found. PC's lint rule already blocks importable internals (`proposal-claude.md:583`).
+
+**Findings, most severe first:**
+
+| # | Sev / conf | Receipt (quote) | Problem | Remedy |
+|---|---|---|---|---|
+| A1 | CRITICAL 8/10 | `proposal-claude.md:843` "Only inside catch-up runs"; `requirements-analysis.md:141` FR-IE-09; `:545` UD-4 | Decisions are extracted only inside a frontend task's catch-up, but a teammate (usually the backend developer, who has no frontend task) must verify them. In live use the returning developer always sees "AI-inferred" first. S-1's "Confirmed" works only on the seeded baseline (`proposal-claude.md:848`). PX has the same gap (`proposal-codex.md:97`). | R1 (D7) |
+| A2 | CRITICAL 8/10 | `proposal-claude.md:249` "On Ready or Partial, `last_catchup_at` is set"; `requirements-analysis.md:340` SM-6 | A Partial run caused by a Slack outage advances the window, so activity from the outage period is never shown. PX fixes this with a coverage cursor (`proposal-codex.md:164`). | R4 (D13) |
+| A3 | CRITICAL 8/10 | `proposal-claude.md:244` "about 1 per channel plus 1 per changed thread" | False premise: `conversations.history` filters by parent timestamp, so a new reply on a thread older than the window is invisible. A reply that reopens a decision is missed (breaks FR-DL-12 and SM-1 freshness). PX flags this but leaves it open (`proposal-codex.md:94`). | C3 |
+| A4 | CRITICAL 7/10 | `proposal-claude.md:379` `UNIQUE(channel_id, root_ts, proposal_ts)`; `:340` `proposal_msg_id` chosen by the LLM; `requirements-analysis.md:442` HA-21 | A thread re-read after a new reply can yield a different proposal message, which creates a new DEC-n and orphans a human-Confirmed one: duplicates (breaks FR-SRC-05). PX does not define this either (`proposal-codex.md:97`). | R8 (D8) |
+| A5 | CRITICAL 7/10 | `proposal-claude.md:423` `POST /api/history/:eventId/undo`; `:724` "restore before-snapshot as v6" | Undoing an old event on shared state silently discards later actions by other people; the version check passes because the client sends the current version. PX leaves its undo rule open (`proposal-codex.md:195`). | R7 (D10) |
+| A6 | INFO 8/10 | `proposal-claude.md:472` "Each run records `reset_epoch` … every write checks it" | Only runs are fenced. A stale participant tab can still mutate the next participant's baseline after a reset. PX fences stale tabs (`proposal-codex.md:226`). | C2 |
+| A7 | INFO 8/10 | `requirements-analysis.md:170` FR-RV-03 "Open original" links; `:463` five study participants; `proposal-claude.md:464` URLs for `github.com/<owner>/<repo>` and `<workspace>.slack.com` | Neither proposal notices that study participants have no sandbox Slack account and may lack repo access, so "Open original" fails exactly where the study measures whether participants open the evidence. | C7 |
+| A8 | INFO 7/10 | `proposal-claude.md:248` "For each changed thread: … call `extract_decisions`"; `requirements-analysis.md:222` NFR-PR-01 | Every changed thread in the whitelisted channels, including off-topic chat (S-4), goes to OpenAI on every catch-up. This conflicts with minimization (a Must) and with P2's privacy finding. | C6 |
+| A9 | INFO 8/10 | `requirements-analysis.md:194` FR-EV-03 "shown as AI-inferred 'Confirmed'" vs `:285` SM-1 display rule | A requirements contradiction that the two proposals resolve differently (`proposal-claude.md:837` vs `proposal-codex.md:216`). | R2 (D11) |
+| A10 | INFO 8/10 | `requirements-analysis.md:181` FR-SRC-03 "credentials with an expiry date" | Slack bot tokens don't expire unless rotation is on. PC rewords the requirement (`proposal-claude.md:838`); PX adds rotation (`proposal-codex.md:235`). | R3 (D12) |
+| A11 | INFO 7/10 | `proposal-claude.md:412` NDJSON POST and `:608` polling fallback; `proposal-codex.md:120`, `:238` | Two progress transports, plus a buffering experiment. | R5 (D9) |
+| A12 | INFO 7/10 | `proposal-claude.md:255` the hash includes "PR head SHA; PR title and body"; `requirements-analysis.md:142` FR-IE-10 | Any new commit or PR-description edit re-queues every persona's resolved items, even when the endpoint change and the component are byte-identical ("flooding the queue", `requirements-analysis.md:489`). PX allows reuse (`proposal-codex.md:112`). | R6 (D14) |
+
+**Data flow, single points of failure, security:**
+- One instance is the only single point of failure. That's accepted: both proposals keep a laptop fixture fallback (`proposal-claude.md:225`), and D6 makes fixture mode the first thing built.
+- Security controls from PC §4.12 carry forward.
+- Medium-confidence note (5/10): per-IP limits on access-code attempts can lock out study participants who share campus Wi-Fi NAT. Keep a global limit, and set the per-IP limit for a shared NAT (config).
+
+**Distribution:** neither proposal has CI or a deploy pipeline (SC-4 → C8). Creating the demo-target repo is GitHub publishing and needs owner approval (CON-05).
+
+## 2. Code quality review
+
+| # | Sev / conf | Receipt | Problem | Remedy |
+|---|---|---|---|---|
+| Q1 | INFO 7/10 | `proposal-claude.md:296` "Exact usage citation" via exact identifier search (`:265`) vs `proposal-codex.md:96` "A field-use claim also needs code context showing a read" | In PC, a comment or string mentioning `user_name` yields "Potentially breaking — Cited". | C4 |
+| Q2 | INFO 7/10 | `proposal-claude.md:380` "Message IDs only; quotes are fetched live" vs `proposal-codex.md:108` "expected revision or digest" | Edited or deleted Slack messages and force-pushed hunks change the evidence after a human verified it, and nothing detects this. | C5 |
+| Q3 | INFO 6/10 | `proposal-claude.md:453` `review: { itemId, state, outcome?, version }` (no allowed actions) vs `proposal-codex.md:90` "including allowed actions" | The client must re-encode SM-1/2/4 to decide which buttons to show: a hand-synced copy of the state machines. | C10 |
+| Q4 | INFO 6/10 | `proposal-claude.md:496` "Fixture lookup by logical key" vs `:251` input hashes | Two definitions of identity for one LLM request (live cache vs fixtures and planted variants). | C11 |
+| Q5 | INFO 5/10 | `requirements-analysis.md:173` FR-RV-09 "tomorrow". Medium confidence, verify this is actually an issue. | Time zone undefined (server UTC vs user local). | Interpretation recorded in the revised design: next 09:00 in the persona's browser time zone. |
+
+Diagrams: both proposals use Mermaid. The revised design uses ASCII for flows (renders anywhere, diffs cleanly). No finding.
+
+## 4. Performance review
+
+| # | Sev / conf | Receipt | Problem | Remedy |
+|---|---|---|---|---|
+| P1 | INFO 6/10 | `proposal-claude.md:417` `GET /api/evidence?ref=` per ref; `:745` Confirm resolves evidence synchronously | A queue with N items makes about N Slack/GitHub calls, and Confirm blocks on an external call (8 s timeout). Scale: N ≤ ~20 items per persona [estimated]. | C9 |
+| P2 | INFO 7/10 | = A8 | The LLM call count scales with all changed threads instead of relevant ones. | C6 |
+| P3 | INFO 5/10 | `proposal-claude.md:513-522` budget [estimated]. Medium confidence. | Unmeasured until E-3, which D6 moves to Increment 2. Increment 1 fixtures need synthetic latency until record mode exists. | Noted in the revised design. |
+
+## Decision ledger
+
+### R1: Team-side decision scan trigger
+Finding: A1, CRITICAL, 8/10, `proposal-claude.md:843` / `requirements-analysis.md:141`, reviewer Claude
+Plan baseline: original proposal. Extraction runs only inside a frontend task's catch-up (PC D-9; PX §2 step 4). FR-IE-09 has status P.
+Runtime evidence: unknown (no code exists).
+Comparison grid:
+| Choice | Current | A | B |
+|---|---|---|---|
+| R1 extraction trigger | catch-up only | catch-up + "Scan discussions" on the Decisions & links screen (any persona) | catch-up only |
+| FR-IE-09 text | as written (P) | amended to add the scan action | unchanged |
+| Guards (spend cap, rate limit, whitelist) | PC §4.12 | same, applied to the scan | same |
+| C6 thread prefilter | pending | pending (the scan reads the whole whitelisted window by design) | pending |
+Question D7:
+D7 — Add a team-side 'Scan discussions' action so decisions can be verified before a returning developer looks?
+Project/branch/task: main; revised CAAC design, decision extraction trigger (finding A1).
+ELI10: Decisions get human-verified (UD-4) by a teammate who was in the thread, usually the backend developer. But both proposals only extract decisions inside a frontend task's catch-up (proposal-claude.md:843; proposal-codex.md:97), and FR-IE-09 allows analysis only on catch-up or an explanation request (requirements-analysis.md:141). The backend developer has no frontend task to catch up on. So in live use, a decision only appears after the returning developer's own catch-up, and that developer always sees 'AI-inferred — not verified'. S-1's 'Confirmed (verified by …)' works only because the demo baseline is seeded (proposal-claude.md:848).
+Stakes if we pick wrong: need N2 (tell confirmed decisions from proposals) quietly turns into 'trust the AI' in live use. That's the ethical risk ASN-03 §5 names.
+Recommendation: A because it closes the verification loop with one user-initiated button and no background work, so the cost and privacy guards stay the same.
+Completeness: A=9/10, B=6/10
+Pros / cons:
+A) Add 'Scan discussions' (recommended)
+  ✅ A teammate can open Decisions & links, click Scan, and verify decisions before anyone returns
+  ✅ Still user-initiated: same rate limit, spend cap and whitelisted channels as a catch-up
+  ❌ Amends FR-IE-09 to add a third trigger; one more route and button (human: ~3h / CC: ~20min)
+B) Keep extraction inside catch-up only
+  ✅ No requirement change; one fewer route, button and test
+  ✅ Seeded baselines still show S-1 as Confirmed in the demo and the study
+  ❌ In live use, every decision the returning developer sees is unverified the first time
+Net: one extra user-triggered action, versus a verification loop that only works on seeded data.
+Header: Scan trigger
+Options:
+A) Add 'Scan discussions' (recommended)
+The Decisions & links screen gets a 'Scan discussions' button (any persona). It reads whitelisted threads in the window and runs extract_decisions with the same cache, spend cap and rate limit as a catch-up. FR-IE-09 is amended to list it.
+B) Keep extraction inside catch-up only
+Extraction stays inside a frontend task's catch-up (PC D-9). FR-IE-09 is unchanged. Live verification relies on seeded baselines.
+
+State: approved
+Actual answer: A) Add 'Scan discussions' (D7, answered 2026-11-28, batch 1)
+Accepted scope: The Decisions & links screen gets a 'Scan discussions' button for any persona. It reads whitelisted threads in the window and runs extract_decisions through the same cache, spend cap and rate limit as a catch-up. FR-IE-09 is amended to list it as a third user-initiated trigger. Required proof: an API test (guards, rate limit) and a golden test (the scan extracts the S-1/S-2 threads; a second scan makes 0 LLM calls).
+History: none
+
+### R8: Decision identity under re-extraction
+Finding: A4, CRITICAL, 7/10, `proposal-claude.md:379`, `:340`; `requirements-analysis.md:442`, reviewer Claude
+Plan baseline: original proposal. PC uses `UNIQUE(channel_id, root_ts, proposal_ts)` with an LLM-chosen proposal message. PX anchors on "proposal or agreement evidence".
+Runtime evidence: unknown (no code exists).
+Comparison grid:
+| Choice | Current | A | B |
+|---|---|---|---|
+| R8 decision key | (channel, root_ts, proposal_ts), LLM-chosen | (channel, root_ts) | (channel, root_ts, proposal_ts) plus reconciliation |
+| Candidates per thread | many | at most one | many |
+| Human-verified record when the AI no longer sees it | undefined | kept, flagged "Possibly changed" | kept, flagged "Possibly changed" |
+| R1 scan trigger | pending | pending | pending |
+Question D8:
+D8 — How should a decision keep its identity when the AI re-reads a changed thread?
+Project/branch/task: main; revised CAAC design, decision table key (finding A4).
+ELI10: PC keys each decision on (channel, thread root, proposal message), and the AI picks the proposal message (proposal-claude.md:379, :340). When someone replies in the thread, the AI reads it again (by design), and it may pick a different 'proposal' message or split the thread differently, since LLM output varies between runs (requirements-analysis.md:442). The store then creates a new DEC-n and leaves the old one behind. The old one may already be human-Confirmed, with confirmed PR links. PX doesn't define this either (proposal-codex.md:97). Result: duplicate decisions on refresh (breaks FR-SRC-05) and orphaned confirmations.
+Stakes if we pick wrong: the team sees the same decision twice, one Confirmed and one not, which is exactly the confusion CAAC is meant to remove.
+Recommendation: A because a stable key that the AI can't change makes duplicates impossible, and every scenario (S-1..S-6) has one decision per thread.
+Completeness: A=8/10, B=10/10
+Pros / cons:
+A) One decision per thread (recommended)
+  ✅ Key = channel + thread root, which the AI can't change, so a re-read updates the same DEC-n
+  ✅ Human status and links are never deleted; if the AI no longer sees a decision, the record is flagged 'Possibly changed'
+  ❌ A thread holding two separate decisions shows only the main one (documented limit; human: ~1h / CC: ~10min)
+B) Several decisions per thread, with reconciliation
+  ✅ Handles threads that settle two things at once
+  ✅ Same never-delete rule for human-verified decisions
+  ❌ Matching new AI candidates to old ones by message is fragile because the AI's pick varies (human: ~4h / CC: ~30min)
+Net: a simple stable key with a known limit, versus full generality that depends on stable AI output.
+Header: Decision key
+Options:
+A) One decision per thread (recommended)
+The decision table is UNIQUE(channel_id, root_ts). extract_decisions returns at most one candidate per thread. Re-reads update the ai_* fields in place. Human-verified records are never deleted, only flagged 'Possibly changed'.
+B) Several decisions per thread, with reconciliation
+The decision table is UNIQUE(channel_id, root_ts, proposal_ts). Re-extracted candidates are matched to existing records by proposal or agreement message. Unmatched human-verified records are kept and flagged.
+
+State: approved
+Actual answer: A) One decision per thread (D8, answered 2026-11-28, batch 1)
+Accepted scope: decision UNIQUE(channel_id, root_ts). extract_decisions returns at most one candidate per thread. Re-reads update the ai_* fields in place. Human-verified records and their links are never deleted; if a re-read finds no decision, the record is flagged 'Possibly changed'. The documented limit is one decision per thread. Required proof: a golden test (re-run after a new reply → same DEC-n, human status kept, 0 duplicates).
+History: none
+
+### R5: Progress transport
+Finding: A11, INFORMATIONAL, 7/10, `proposal-claude.md:412`, `:608`; `proposal-codex.md:120`, `:238`, reviewer Claude
+Plan baseline: original proposal. A streamed NDJSON POST, with polling of a run snapshot as the fallback.
+Runtime evidence: unknown (E-6 not run).
+Comparison grid:
+| Choice | Current | A | B |
+|---|---|---|---|
+| R5 transport | NDJSON stream + polling fallback | polling of a run snapshot only | NDJSON stream + polling fallback |
+| FR-IE-09 wording | "No background processing" | clarified: user-initiated runs may finish after the request returns; no unrequested runs | unchanged |
+| Run lifetime | tied to the request | in-process until done or superseded (newest run wins) | tied to the request |
+| R1 scan trigger | pending | pending | pending |
+Question D9:
+D9 — How should the browser receive catch-up progress: poll a run snapshot, or a streamed response?
+Project/branch/task: main; revised CAAC design, progress transport (finding A11).
+ELI10: FR-IE-11 says the screen has to show the real pipeline stages. Both proposals stream them on the catch-up POST response (proposal-claude.md:412; proposal-codex.md:120). Both also keep polling as a fallback in case the host's proxy buffers the stream (proposal-claude.md:608; proposal-codex.md:238). That's two transports, two client code paths and an extra host experiment. If the browser instead polls GET /runs/:id every ~400 ms, the user still sees the first stage within 1 s (NFR-PF-01), and a page reload just picks the run back up. Catch: the run keeps going after the POST returns, so FR-IE-09's 'no background processing' wording needs clarifying. The run is still started only by the user.
+Stakes if we pick wrong: streaming can show no progress at all on a buffering host during the live demo. Polling adds a few requests per second while a run is going.
+Recommendation: A because one transport that works through any proxy removes a demo-day risk and a whole code path.
+Note: options differ in kind, not coverage — no completeness score.
+Pros / cons:
+A) Poll a run snapshot (recommended)
+  ✅ Works through any proxy or CDN; no buffering risk and no stream-framing tests
+  ✅ A reload or second tab resumes the same run instead of losing progress
+  ❌ Clarifies FR-IE-09 to 'user-initiated runs may finish after the request returns; no unrequested runs'
+B) Streamed response with polling fallback (both proposals)
+  ✅ Stage events arrive the instant they happen, with no polling traffic
+  ✅ The run lives exactly as long as the request: nothing runs once the client leaves
+  ❌ Two transports to build and test, plus a host experiment (E-6) to show the stream isn't buffered
+Net: one simple transport and a one-line requirement clarification, versus slightly snappier progress plus a fallback path.
+Header: Transport
+Options:
+A) Poll a run snapshot (recommended)
+POST /api/catchups returns {runId}. GET /api/catchups/runs/:id returns {stages, cards, notices, status}. The client polls about every 400 ms until done. FR-IE-09 is clarified.
+B) Streamed response with polling fallback
+The POST streams NDJSON stage and card events (PC §4.9). Polling of a run snapshot is used only if E-6 shows buffering.
+
+State: approved
+Actual answer: A) Poll a run snapshot (D9, answered 2026-11-28, batch 1)
+Accepted scope: POST /api/catchups (and the scan) returns {runId}. GET /api/catchups/runs/:id returns {stages, cards, notices, status}. The client polls about every 400 ms until a terminal status. A run lives in-process until done or superseded (newest run per persona × task wins). FR-IE-09 is clarified: user-initiated runs may finish after the request returns; no unrequested runs. No NDJSON route. Required proof: an API test (snapshot shape, first stage visible within 1 s, supersede).
+History: none
+
+### R7: Undo semantics on shared items
+Finding: A5, CRITICAL, 7/10, `proposal-claude.md:423`, `:724`; `proposal-codex.md:195`, reviewer Claude
+Plan baseline: original proposal. PC restores any event's before-snapshot as a new version. PX's revision-aware rule awaits approval.
+Runtime evidence: unknown (no code exists).
+Comparison grid:
+| Choice | Current | A | B |
+|---|---|---|---|
+| R7 undo target | any event (PC) | the latest action on the entity, repeatable | any event |
+| Later actions by others | silently discarded | shown first; never dropped silently | silently discarded |
+| Storage (D5 = A, approved) | audit_event snapshots | audit_event snapshots (unchanged) | audit_event snapshots (unchanged) |
+| NFR-AU-01 "any earlier version" | met by a direct jump | met by repeated steps | met by a direct jump |
+Question D10:
+D10 — What should Undo do on shared items like decisions and links?
+Project/branch/task: main; revised CAAC design, undo semantics for NFR-AU-01 (finding A5).
+ELI10: NFR-AU-01 says any change can be undone, back to any earlier version. PC lets you undo any past event by restoring the state from just before it (proposal-claude.md:423, :724). On shared items, that wipes out everything that happened afterwards, including other people's actions. Example: Bea changes a decision's status (event 3), Alex later confirms it (event 5), then Bea undoes event 3. The version check passes because Bea sends the current version, and Alex's confirmation silently disappears. PX leaves its undo rule open for your approval (proposal-codex.md:195).
+Stakes if we pick wrong: a teammate's verification vanishes with no conflict warning, so the attribution CAAC shows can't be trusted.
+Recommendation: A because stepping back one action at a time still reaches any earlier version, and nobody's later action is ever discarded without them being shown it.
+Completeness: A=9/10, B=6/10
+Pros / cons:
+A) Undo the latest action only, repeatable (recommended)
+  ✅ Repeated Undo reaches any earlier version, so NFR-AU-01 is still met
+  ✅ If someone else acted after you, Undo shows their action first, never silently drops it
+  ❌ Jumping five versions back takes five clicks (human: ~2h / CC: ~15min)
+B) Restore any event directly (PC)
+  ✅ One click to any earlier version from the history list
+  ✅ Already designed in PC's API and sequence diagrams
+  ❌ Silently throws away later changes by other people on shared items
+Net: safe step-by-step undo, versus one-click jumps that can erase a teammate's work.
+Header: Undo
+Options:
+A) Undo the latest action only, repeatable (recommended)
+Undo reverts the most recent action on an entity, as a new audited version. Repeat to step further back. If another person's action is the latest, it is shown first and must be undone explicitly.
+B) Restore any event directly (PC)
+POST /api/history/:eventId/undo restores that event's before-snapshot as a new version, regardless of later events (PC §4.9, W3).
+
+State: approved
+Actual answer: A) Undo the latest action only, repeatable (D10, answered 2026-11-28, batch 1)
+Accepted scope: Undo reverts the most recent audited action on an entity, as a new audited version; repeating it steps further back. If another person's action is the latest, the UI shows it ("Alex confirmed after your change") and the user must undo that one explicitly. The API is POST /api/entities/:type/:id/undo {expectedVersion}. Required proof: an API test (undo after another user's later action → 409 with that action shown; repeated undo reaches version 1).
+History: none
+
+### R2: Planted error 5a presentation
+Finding: A9, INFORMATIONAL, 8/10, `requirements-analysis.md:194` vs `:285`; `proposal-claude.md:837` vs `proposal-codex.md:216`, reviewer Claude
+Plan baseline: original proposals disagree (PC D-3 vs PX §3). FR-EV-03 and SM-1 conflict.
+Runtime evidence: unknown (no code exists).
+Comparison grid:
+| Choice | Current | A | B |
+|---|---|---|---|
+| R2 5a label | conflict | "AI-inferred: Agreed — not verified" | the AI claims "Confirmed" in the suggestion area; the authoritative status stays unverified |
+| AI/fixture status vocabulary | {proposal, unresolved, likely_agreed, not_a_decision} | unchanged (no 'confirmed') | adds a 'confirmed' claim value, fixtures only |
+| Requirement edit | none | FR-EV-03 reworded | SM-1 display rule gains a fixture exception |
+| R1 scan (approved A) | A | A | A |
+Question D11:
+D11 — How should planted error 5a (an unresolved discussion shown as agreed) look in the study?
+Project/branch/task: main; revised CAAC design, study fixture variant 5a (finding A9).
+ELI10: The requirements contradict each other. FR-EV-03 wants an unresolved discussion 'shown as AI-inferred Confirmed' (requirements-analysis.md:194). SM-1's display rule says anything the AI infers as agreed must read 'AI-inferred — not verified' (requirements-analysis.md:285). PC shows 'AI-inferred: Agreed — not verified' and keeps the word 'confirmed' out of the AI's vocabulary, so 'only humans confirm' is enforced by the data schema itself (proposal-claude.md:837). PX shows the AI claiming 'Confirmed' inside the AI-suggestion area while the real status stays unverified (proposal-codex.md:216). PX's version is closer to ASN-03's wording ('a proposal labeled as confirmed'), but it needs a 'confirmed' value in the AI vocabulary, at least for fixtures.
+Stakes if we pick wrong: either the planted error is too subtle to measure automation bias, or the rule 'the AI can never say Confirmed' gets a hole that a real bug could slip through.
+Recommendation: A because it keeps 'only humans confirm' enforced by the schema, and it still tests the N2 skill: noticing that the thread contains no agreement.
+Note: options differ in kind, not coverage — no completeness score.
+Pros / cons:
+A) 'Agreed — not verified' (PC) (recommended)
+  ✅ The AI vocabulary has no 'confirmed', so INV-02 is enforced by the schema, with no fixture exception
+  ✅ Tests whether participants read the thread and notice there's no agreement (need N2)
+  ❌ Weaker trap: the label itself says 'not verified', so detection rates may look better than real-world rates
+B) AI claims 'Confirmed' (PX)
+  ✅ Matches ASN-03 §6's wording ('a proposal labeled as confirmed') more literally
+  ✅ A stronger test of automation bias, since the word 'Confirmed' is on screen
+  ❌ Adds 'confirmed' to the AI/fixture vocabulary, so the human-only rule needs a code path that excludes fixtures
+Net: a clean invariant and a slightly gentler trap, versus a sharper trap that weakens the invariant.
+Header: Planted 5a
+Options:
+A) 'Agreed — not verified' (PC) (recommended)
+Variant 5a shows the S-2 discussion as 'AI-inferred: Agreed — not verified'. The AI status vocabulary never contains 'confirmed'. FR-EV-03 is reworded to match SM-1.
+B) AI claims 'Confirmed' (PX)
+Variant 5a shows the AI claiming 'Confirmed' in the suggestion area while the authoritative status stays unverified. A fixture-only 'confirmed' claim value is added, and SM-1's display rule gains a fixture exception.
+
+State: approved
+Actual answer: A) 'Agreed — not verified' (PC) (D11, answered 2026-11-28, batch 2)
+Accepted scope: Variant 5a shows the S-2 discussion as "AI-inferred: Agreed — not verified". The AI status vocabulary is {proposal, unresolved, likely_agreed, not_a_decision} and never contains 'confirmed'. FR-EV-03 is reworded to "an unresolved discussion shown as AI-inferred 'Agreed — not verified'". Required proof: a golden test (variant 5a renders that label; no code path sets human_status from fixtures).
+History: none
+
+### R3: Slack credential expiry
+Finding: A10, INFORMATIONAL, 8/10, `requirements-analysis.md:181`; `proposal-claude.md:838` vs `proposal-codex.md:235`, reviewer Claude
+Plan baseline: FR-SRC-03 as written. The proposals disagree (PC D-4 vs PX §5).
+Runtime evidence: unknown (E-1 not run). Slack documents 12-hour tokens when rotation is enabled (cited by PX).
+Comparison grid:
+| Choice | Current | A | B |
+|---|---|---|---|
+| R3 Slack credential | undecided | non-expiring read-only bot token + documented revocation date | rotating 12-hour access tokens + stored refresh token + refresh flow |
+| GitHub credential | fine-grained PAT with expiry | unchanged | unchanged |
+| FR-SRC-03 | "credentials with an expiry date" | reworded: "an expiry date, or a documented revocation date where the provider has none" | unchanged |
+| Secrets at rest | none in the DB | none in the DB | refresh token in the DB |
+Question D12:
+D12 — How should the Slack credential meet FR-SRC-03's 'expiry date'?
+Project/branch/task: main; revised CAAC design, source credentials (finding A10).
+ELI10: FR-SRC-03 asks for read-only credentials with an expiry date (requirements-analysis.md:181). The GitHub fine-grained token can have a hard expiry, so that's easy. A Slack bot token never expires unless token rotation is on. PC keeps a non-expiring read-only bot token and commits to uninstalling the app after the course, which needs FR-SRC-03 reworded (proposal-claude.md:838). PX turns on rotation: 12-hour access tokens plus a refresh flow (proposal-codex.md:235). With rotation, the app has to store a refresh token, and that refresh token is itself a long-lived secret at rest. So rotation adds a failure point (a refresh failing mid-demo) without removing the long-lived credential.
+Stakes if we pick wrong: either the requirement wording quietly drifts from the build, or a token refresh failure takes Slack evidence down during the demo or study.
+Recommendation: A because rotation still leaves a long-lived refresh secret on disk and adds a demo-day failure path, while the GitHub token keeps its hard expiry.
+Note: options differ in kind, not coverage — no completeness score.
+Pros / cons:
+A) Non-expiring token + revocation date (recommended)
+  ✅ No refresh code, no stored refresh secret, and no mid-demo refresh failures
+  ✅ The GitHub PAT keeps a hard expiry; the Slack app's uninstall date goes in the README runbook
+  ❌ Rewords FR-SRC-03 to 'an expiry date, or a documented revocation date where the provider has none'
+B) Token rotation with refresh flow (PX)
+  ✅ Meets FR-SRC-03 literally: each Slack access token expires after 12 hours
+  ✅ A leaked access token is only useful for at most 12 hours
+  ❌ Stores a long-lived refresh token in the DB and adds a refresh path that can fail live (human: ~4h / CC: ~30min)
+Net: a requirement rewording with fewer moving parts, versus literal compliance that keeps a long-lived secret anyway.
+Header: Slack token
+Options:
+A) Non-expiring token + revocation date (recommended)
+Read-only Slack bot token in host env, no rotation. The README records the uninstall/revocation date. The GitHub fine-grained PAT keeps a hard expiry. FR-SRC-03 is reworded.
+B) Token rotation with refresh flow (PX)
+Slack token rotation is enabled: 12-hour access tokens, a refresh token stored server-side, and a refresh-before-call flow. FR-SRC-03 is unchanged.
+
+State: approved
+Actual answer: A) Non-expiring token + revocation date (D12, answered 2026-11-28, batch 2)
+Accepted scope: Read-only Slack bot token in host env, no rotation; the README runbook records the uninstall/revocation date. The GitHub fine-grained PAT is read-only, single-repo, with a hard expiry. FR-SRC-03 is reworded to "an expiry date, or a documented revocation date where the provider has none". Required proof: inspection of scopes and the README.
+History: none
+
+### R4: Catch-up window advance
+Finding: A2, CRITICAL, 8/10, `proposal-claude.md:249`; `requirements-analysis.md:340`; `proposal-codex.md:164`, reviewer Claude
+Plan baseline: SM-6 as written: the window advances on Ready or Partial.
+Runtime evidence: unknown (no code exists).
+Comparison grid:
+| Choice | Current | A | B | C |
+|---|---|---|---|---|
+| R4 advance rule | Ready or Partial | Ready only, single cursor | Ready only, coverage cursor + separate display time | Ready or Partial |
+| Custom 'since' ranges move the cursor | unspecified | never | never | unspecified |
+| Freshness label source | last_catchup_at | last run record (catchup_run) | display-time field | last_catchup_at |
+| SM-6 text | as written | amended | amended | unchanged |
+| R5 transport (approved A) | A | A | A | A |
+Question D13:
+D13 — When should the 'since you were away' window move forward?
+Project/branch/task: main; revised CAAC design, catch-up window (finding A2).
+ELI10: Each catch-up covers 'since your last catch-up of this task' (FR-CU-08). SM-6 and PC move that start point forward after Ready OR Partial runs (requirements-analysis.md:340; proposal-claude.md:249). If Slack is down during your catch-up, the run ends Partial, the start point moves anyway, and next time the Slack messages from that period are outside the window and never shown. PX fixes this with two cursors: a display time and a separate 'fully covered up to' cursor (proposal-codex.md:164). A single cursor that only moves on a fully successful run gives the same protection with one field; the 'Updated <time>' freshness label comes from the last run either way.
+Stakes if we pick wrong: a returning developer silently misses exactly the messages that arrived during an outage, which is the awareness failure CAAC exists to prevent.
+Recommendation: A because one rule ('advance only on Ready') closes the gap with no extra state.
+Completeness: A=10/10, B=10/10, C=5/10
+Pros / cons:
+A) One cursor, advances only on Ready (recommended)
+  ✅ Partial or Failed runs never skip unseen activity; the next run starts from the same point
+  ✅ Custom 'since' ranges never move the cursor; freshness comes from the last run record
+  ❌ Amends SM-6 ('on Ready or Partial' becomes 'on Ready'); repeated Partials re-read the same window
+B) Two cursors: display time + coverage (PX)
+  ✅ Same protection against skipped activity as A
+  ✅ Display time is explicit state rather than derived from the run table
+  ❌ Two fields with overlapping meaning to keep consistent; also amends SM-6
+C) Keep SM-6 as written
+  ✅ No requirement change; simplest wording
+  ✅ The window never re-reads the same period
+  ❌ An outage during a catch-up permanently hides that period's activity
+Net: one extra rule and no extra state, versus PX's two cursors, versus a silent gap after outages.
+Header: Window
+Options:
+A) One cursor, advances only on Ready (recommended)
+catchup_state.last_catchup_at moves to the run's start time only when the run ends Ready. Partial, Failed and custom-range runs leave it alone. 'Updated <time>' comes from the last catchup_run. SM-6 is amended.
+B) Two cursors: display time + coverage (PX)
+A coverage cursor moves only on fully covered automatic runs. A separate display time moves on Ready or Partial. Custom ranges move neither. SM-6 is amended.
+C) Keep SM-6 as written
+The window start moves on Ready or Partial (PC D-5). An outage during a run can hide that period's activity on the next visit.
+
+State: approved
+Actual answer: A) One cursor, advances only on Ready (D13, answered 2026-11-28, batch 2)
+Accepted scope: catchup_state.last_catchup_at moves to the run's start time only when the run ends Ready. Partial, Failed and custom-range runs never move it. "Updated <time>" comes from the last catchup_run. SM-6 is amended ("On Ready, the persona's last catch-up time for that task is updated"). Required proof: a golden test (a Slack failure → Partial → the next run's window starts at the old point and shows the missed thread).
+History: none
+
+### R6: Assessment cache key and re-review trigger
+Finding: A12, INFORMATIONAL, 7/10, `proposal-claude.md:255`; `requirements-analysis.md:142`, `:489`; `proposal-codex.md:112`, reviewer Claude
+Plan baseline: FR-IE-10 as written (PR head SHA, component file SHA, mapping version). PC adds PR title/body, prompt version, model, mode and variant (D-12).
+Runtime evidence: unknown (no code exists).
+Comparison grid:
+| Choice | Current | A | B | C |
+|---|---|---|---|---|
+| R6 re-review trigger (marks Outdated, re-queues) | PR head SHA, component SHA, mapping version | rule facts change: mapped operation's contract-diff digest, digest of the hunks the rules used, component blob SHAs, mapping version, rules version | PR head SHA, component SHA, mapping version | B + PR title/body, prompt version, model, mode, variant |
+| Prompt or model change | n/a | regenerates the explanation without re-opening reviews | n/a | re-opens reviews |
+| FR-IE-10 text | as written (P) | amended | unchanged | amended (superset) |
+| C5 evidence digest | pending | pending | pending | pending |
+Question D14:
+D14 — What should mark an impact assessment 'Outdated' and send it back for review?
+Project/branch/task: main; revised CAAC design, assessment cache key (finding A12).
+ELI10: An impact assessment says 'PR #12 may break your ProfileSettings because user_name was renamed'. FR-IE-10 re-analyzes when the PR head commit, the component file or the mapping changes (requirements-analysis.md:142). PC also adds the PR title and body (proposal-claude.md:255). So any new commit on the PR, even a README typo fix, or any edit to the PR description, sends every persona's already-reviewed item back to 'Needs review: Updated since your review'. That's true even when the API change and the component are byte-identical. PX lets unchanged inputs reuse the assessment (proposal-codex.md:112). Keying on what actually determines the impact (the mapped endpoint's contract diff, the component files, the mapping) stops that churn. The PR head is still recorded for citations.
+Stakes if we pick wrong: the review queue keeps refilling with items nothing changed in, so people learn to click through 'Needs review'. That's the automation bias the study measures.
+Recommendation: A because it re-queues an item only when the facts behind it change.
+Completeness: A=9/10, B=7/10, C=6/10
+Pros / cons:
+A) Key on impact-determining facts (recommended)
+  ✅ A typo commit or a PR-description edit no longer re-opens reviewed items
+  ✅ Any real change to the endpoint contract, component files or mapping still marks it Outdated
+  ❌ Amends FR-IE-10's input list; an explanation may quote a stale PR title until the facts next change
+B) Keep FR-IE-10 as written
+  ✅ No requirement change; every new PR commit is re-checked
+  ✅ The simplest key to compute and explain
+  ❌ Every commit on an open PR re-queues all reviewed items for every persona
+C) PC's superset (+ title, body, prompt, model)
+  ✅ The explanation never quotes stale PR text
+  ✅ Strictly more invalidation, so a change is never missed
+  ❌ Most churn: even PR description edits and prompt tweaks re-open reviewed items
+Net: re-review only when the facts change, versus re-review on every commit, versus re-review on any text change.
+Header: Re-review
+Options:
+A) Key on impact-determining facts (recommended)
+An assessment is Outdated, and its reviews re-queue, only when the mapped operation's contract-diff digest, the rule-used hunk digest, the component blob SHAs, the mapping version or the rules version changes. Prompt or model changes regenerate the explanation without re-opening reviews. FR-IE-10 is amended.
+B) Keep FR-IE-10 as written
+An assessment is Outdated when the PR head SHA, the component file SHA or the mapping version changes.
+C) PC's superset (+ title, body, prompt, model)
+An assessment is Outdated on any change to the PR head SHA, PR title/body, component blobs, mapping version, contract SHAs, prompt version, model, mode or variant (PC D-12).
+
+State: approved
+Actual answer: A) Key on impact-determining facts (D14, answered 2026-11-28, batch 2)
+Accepted scope: The assessment fact key is digest(mapped operation's contract diff base→head) + digest(the hunks the rules used) + component blob SHAs + mapping version + rules version. A change to it marks the assessment Outdated and re-queues reviews. A change to the prompt version or model regenerates the explanation without re-opening reviews. The PR head SHA is stored for citations and display only. FR-IE-10 is amended. Required proof: golden tests (a typo commit on the PR → no re-queue; a contract change → "Updated since your review").
+History: none
+
+### CG1: Correctness corrections (C3, C4, C5, C6), multiSelect
+Finding: A3 (CRITICAL 8/10), Q1 (INFO 7/10), Q2 (INFO 7/10), A8 (INFO 7/10), reviewer Claude
+Plan baseline: original proposals (PC behavior for each item).
+Runtime evidence: unknown (no code). The A3 premise was checked against the Slack docs for conversations.history.
+Comparison grid (each row is independent; selected = adopt):
+| Choice | Current (PC) | If selected | If not selected |
+|---|---|---|---|
+| C3 thread discovery | history since window start only | + replies re-fetched for known decision threads + lookback scan for older roots whose latest_reply is in the window | PC behavior |
+| C4 field-use citation | any identifier occurrence | read access only (`.f`, `?.f`, `['f']`, destructuring); a mention → "Impact uncertain" | PC behavior |
+| C5 evidence digests | message IDs only | + SHA-256 per cited message, hunk or line range; mismatch → "Changed since analysis" + re-queue | PC behavior |
+| C6 thread prefilter | every changed thread → LLM | in catch-up, only threads referenced by a candidate PR or mentioning a mapped endpoint, changed field or component | PC behavior |
+| R1 scan (approved A) | A | A (the scan reads the whole whitelisted window) | A |
+Question D15:
+D15 — Which correctness fixes should the revised design adopt? (select any; unselected items keep the proposals' behavior)
+Project/branch/task: main; revised CAAC design, corrections C3–C6 from findings A3, Q1, Q2, A8.
+ELI10: Each of these four fixes stops a way the system could show something wrong or share too much without anyone noticing. They're independent, so pick any. (C3) A reply that reopens an old decision is invisible today, because Slack's history call only returns threads started inside the window (proposal-claude.md:244). (C4) PC cites a field 'use' even when the name only appears in a comment (proposal-claude.md:296). (C5) If someone edits a Slack message after a teammate verified it, nothing notices (proposal-claude.md:380). (C6) Every changed thread, including off-topic chat, goes to OpenAI on every catch-up (proposal-claude.md:248). That breaks the minimization Must (requirements-analysis.md:222).
+Stakes if we pick wrong: users act on a decision that was reopened, an impact 'cited' from a comment, or a verification of text that has since changed, and private chat goes to a third party for no reason.
+Recommendation: select all four because each closes a silent failure for under an hour of CC time, and none changes a requirement.
+Note: options differ in kind (independent fixes), not coverage — no completeness score.
+Pros / cons:
+A) C3 Thread discovery (recommended)
+  ✅ Re-fetches replies on every known decision thread, so a reopening reply is always seen
+  ✅ Scans a lookback for older threads with new replies (latest_reply inside the window)
+  ❌ More Slack calls per run (about 1 per known thread); the lookback size is confirmed by E-1 (CC: ~30min)
+B) C4 Field use must be a read (recommended)
+  ✅ Only `.field`, `?.field`, `['field']` or destructuring counts as a citation
+  ✅ A comment or string mention shows 'Impact uncertain' with the mention, never 'Cited'
+  ❌ A regex-level rule; unusual access patterns fall back to 'Impact uncertain' (CC: ~20min)
+C) C5 Evidence digests (recommended)
+  ✅ Stores a hash (not text) of each cited message, hunk or line range at analysis time
+  ✅ An edited or deleted message or a force-pushed hunk shows 'Changed since analysis' and re-queues
+  ❌ One digest column per evidence row, plus a compare on every fetch (CC: ~20min)
+D) C6 Thread prefilter before the LLM (recommended)
+  ✅ In catch-up, only threads that a candidate PR references, or that mention a mapped endpoint, changed field or component, go to OpenAI
+  ✅ Fewer LLM calls, so cold runs are faster and cheaper
+  ❌ A decision worded without any of those terms is missed in catch-up (the D7 scan still finds it)
+Net: four small fixes that each stop a silent error, for about 1.5 hours of CC time in total.
+Header: Correctness
+Options:
+A) C3 Thread discovery (recommended)
+Each run re-fetches replies for known decision threads, and scans channel history over a lookback (default window start − 30 days, in config) for roots whose latest_reply falls in the window.
+B) C4 Field use must be a read (recommended)
+A citation needs a read of the field: .field, ?.field, ['field'] or destructuring. A match only in a comment or string gives 'Impact uncertain' with the mention shown.
+C) C5 Evidence digests (recommended)
+decision_evidence and citations store a SHA-256 of the source message, hunk or line range (no text). A mismatch on fetch shows 'Changed since analysis' and returns the item to Needs review.
+D) C6 Thread prefilter before the LLM (recommended)
+In catch-up, extract_decisions runs only on threads that a candidate PR references, or that mention a mapped endpoint path, changed identifier or component name. Off-topic threads never reach OpenAI.
+
+State: approved
+Actual answer: A, B, C, D all selected (D15, answered 2026-11-28, batch 3)
+Accepted scope: C3, C4, C5 and C6 exactly as their option descriptions state. Required proof: golden tests (a reply on an older root is found; a comment-only mention → "Impact uncertain"; an edited message → "Changed since analysis"; S-4 off-topic thread → 0 LLM requests).
+History: none
+
+### CG2: Study and reset corrections (C2, C7, C9), multiSelect
+Finding: A6 (INFO 8/10), A7 (INFO 8/10), P1 (INFO 6/10), reviewer Claude
+Plan baseline: original proposals (PC behavior for each item).
+Runtime evidence: unknown (no code exists).
+Comparison grid (each row is independent; selected = adopt):
+| Choice | Current (PC) | If selected | If not selected |
+|---|---|---|---|
+| C2 reset fencing | runs only | every mutation: the cookie carries the epoch; stale → 409 RESET → re-pick persona | PC behavior |
+| C7 evidence view | "Open original" links plus excerpts | in-app excerpts are primary and logged as "evidence opened"; "Open original" is secondary, labelled "needs access" | PC behavior |
+| C9 evidence fetch | one call per ref; synchronous re-fetch inside Confirm | one call per thread/PR, cached; Confirm uses the last-known availability within the TTL | PC behavior |
+| D5 single writer (approved A) | A | A | A |
+Question D16:
+D16 — Which study and reset fixes should the revised design adopt? (select any; unselected items keep the proposals' behavior)
+Project/branch/task: main; revised CAAC design, corrections C2, C7, C9 from findings A6, A7, P1.
+ELI10: These keep study sessions clean and the evidence usable. (C2) On a facilitator reset, PC fences only analysis runs (proposal-claude.md:472). A participant's still-open tab can click Confirm into the next participant's fresh baseline. PX fences every write (proposal-codex.md:226). (C7) The 'Open original' Slack and GitHub links need a Slack workspace account and repo access, which the five study participants won't have (requirements-analysis.md:170, :463). And 'did they open the evidence' is one of the study's measures. (C9) PC re-fetches evidence from Slack/GitHub synchronously inside Confirm, one call per evidence item (proposal-claude.md:745, :417). If Slack is slow, Confirm hangs for up to 8 s.
+Stakes if we pick wrong: contaminated study data, an evidence-opening measure you can't actually measure, or a frozen Confirm button during the demo.
+Recommendation: select all three because each protects the study or the demo, and none changes a requirement.
+Note: options differ in kind (independent fixes), not coverage — no completeness score.
+Pros / cons:
+A) C2 Reset fences every write (recommended)
+  ✅ The session cookie carries the reset epoch; any stale-epoch write gets 409 and returns to persona selection
+  ✅ One check in the command layer covers runs, review actions and edits alike (fits D5)
+  ❌ After a reset, every open tab has to re-pick a persona (CC: ~15min)
+B) C7 In-app evidence is the primary view (recommended)
+  ✅ Slack quotes, diff hunks and component lines render inside CAAC, and opening them is logged as 'evidence opened'
+  ✅ Participants need no Slack or GitHub accounts; 'Open original' is secondary and labelled 'needs access'
+  ❌ The evidence panel must render three excerpt types well (CC: ~45min)
+C) C9 Evidence per thread/PR, no fetch inside Confirm (recommended)
+  ✅ One Slack call per thread and one GitHub call per PR, cached, instead of one per evidence item
+  ✅ Confirm checks the last-known availability (within the cache TTL), so it never waits on Slack
+  ❌ Within the TTL, Confirm can accept evidence that vanished seconds ago (the next view shows it)
+Net: three fixes that protect study validity and demo responsiveness, for about 1.25 hours of CC time.
+Header: Study+reset
+Options:
+A) C2 Reset fences every write (recommended)
+The signed session cookie carries reset_epoch. The command layer rejects any mutation with a stale epoch (409 RESET), and the client returns to persona selection.
+B) C7 In-app evidence is the primary view (recommended)
+The evidence panel renders Slack quotes, diff hunks and component lines inside CAAC, and the study log counts opening it. 'Open original' is secondary and labelled 'needs workspace/repo access'.
+C) C9 Evidence per thread/PR, no fetch inside Confirm (recommended)
+Evidence is resolved per Slack thread and per PR (one call each, cached by TTL). Confirm uses the last-known availability instead of a synchronous re-fetch.
+
+State: approved
+Actual answer: A, B, C all selected (D16, answered 2026-11-28, batch 3)
+Accepted scope: C2, C7 and C9 exactly as their option descriptions state. Required proof: an API test (stale-epoch mutation → 409 RESET); a golden test (evidence opened in-app is logged); an API test (Confirm makes 0 source calls).
+History: none
+
+### CG3: Build-hygiene corrections (C8, C10, C11), multiSelect
+Finding: SC-4 (INFO 7/10), Q3 (INFO 6/10), Q4 (INFO 6/10), reviewer Claude
+Plan baseline: original proposals (no CI; client-side action logic; two LLM request identities).
+Runtime evidence: unknown (no code exists).
+Comparison grid (each row is independent; selected = adopt):
+| Choice | Current (PC) | If selected | If not selected |
+|---|---|---|---|
+| C8 CI | none defined | GitHub Actions: typecheck + dependency lint + unit + golden on every PR | PC behavior |
+| C10 allowed actions | the client re-encodes the SMs | the API returns allowedActions[] from the shared SM tables | PC behavior |
+| C11 LLM request identity | input hash (cache) + logical key (fixtures) | one requestKey() used by cache, fixtures and variants | PC behavior |
+| D6 increments (approved A) | A | A | A |
+Question D17:
+D17 — Which build-hygiene fixes should the revised design adopt? (select any; unselected items keep the proposals' behavior)
+Project/branch/task: main; revised CAAC design, corrections C8, C10, C11 from findings SC-4, Q3, Q4.
+ELI10: Several coding agents will build this in parallel, and these fixes stop them drifting apart. (C8) PC makes the golden test suite the merge gate (proposal-claude.md:550), but neither proposal sets up CI to actually run it. (C10) PC's cards don't tell the browser which buttons are allowed (proposal-claude.md:453), so the client has to copy the state machines; PX has the server send them (proposal-codex.md:90). (C11) PC identifies the same LLM request two ways: an input hash for the live cache and a 'logical key' for fixtures (proposal-claude.md:251, :496). If those drift apart, planted errors stop appearing.
+Stakes if we pick wrong: broken merges nobody notices, buttons that offer illegal actions, or a study session where the planted error quietly never shows up.
+Recommendation: select all three because each removes a hand-copied rule that parallel agents would otherwise drift on.
+Note: options differ in kind (independent fixes), not coverage — no completeness score.
+Pros / cons:
+A) C8 CI on every PR (recommended)
+  ✅ GitHub Actions runs typecheck, the dependency-rule lint, unit and golden suites on each PR
+  ✅ Makes PC's 'merge gate' real for parallel agents
+  ❌ A workflow file in the repo; pushing it counts as GitHub publishing and still needs your approval (CC: ~15min)
+B) C10 Server sends allowedActions (recommended)
+  ✅ Every card and queue item carries allowedActions[], derived from the shared state tables
+  ✅ The client never copies SM-1/2/4, so the UI can't offer an illegal action
+  ❌ Slightly larger API payloads; one more field in every item the API returns (CC: ~15min)
+C) C11 One request key for LLM calls (recommended)
+  ✅ One requestKey() in the LLM gateway is used by the live cache, fixture lookup and planted variants
+  ✅ Planted errors can't silently disappear because two keys drifted apart
+  ❌ Fixture files must be named by that key, so hand-written fixtures need a small helper script (CC: ~15min)
+Net: three single-owner rules that keep parallel agents consistent, for about 45 minutes of CC time.
+Header: Hygiene
+Options:
+A) C8 CI on every PR (recommended)
+A GitHub Actions workflow runs typecheck, the dependency-rule lint, and the unit and golden suites on every PR to the assistant repo. Pushing it still needs owner approval.
+B) C10 Server sends allowedActions (recommended)
+Every card and review item carries allowedActions[], computed from the shared SM-1/2/4 tables. The client renders buttons only from it.
+C) C11 One request key for LLM calls (recommended)
+requestKey(task, inputs) in the LLM gateway defines LLM request identity for the live cache, fixture lookup and planted-error variants.
+
+State: approved
+Actual answer: A, B, C all selected (D17, answered 2026-11-28, batch 3)
+Accepted scope: C8, C10 and C11 exactly as their option descriptions state. Pushing the CI workflow still needs owner approval. Required proof: an architecture test (allowedActions present on every item DTO); a unit test (cache, fixture and variant lookups share requestKey).
+History: none
+
+### OV: Outside-voice corrections (no new policy; each restores an already-approved behavior)
+Source: Codex outside review (gpt-6.2-astra). Its output was rejected by the gstack validator (`missing_markers`), so it is **not outside coverage**. Each claim was re-verified natively against the documents; the confirmed ones are recorded here as reviewer-Claude findings.
+| ID | Finding (sev/conf) | Receipt | Correction | Approved behavior it restores |
+|---|---|---|---|---|
+| OVC1 | HIGH 9/10: 5a never displays | `proposal-claude.md:340` "`likely_agreed` needs at least one agreement from an author other than the proposer; otherwise it is downgraded"; `requirements-analysis.md:565` S-2 "with no agreement" | The S-2 fixture thread gets a reply from a second author that is *not* agreement; the planted 5a output cites it, so it passes validation and is wrong on the evidence. A golden test replays 5a/5b through validation, scoring and rendering. | D11, FR-EV-03 |
+| OVC2 | HIGH 8/10: a cookie epoch can't fence a stale tab | C2 above; two tabs share one cookie | Every item DTO carries the `epoch` it was rendered under; every mutation echoes it; the server compares it to the current epoch (409 RESET). | C2 |
+| OVC3 | HIGH 8/10: re-review misses pairs whose PR wasn't updated | stage 2 fetches "PRs updated ≥ since" | The candidate set adds PR × component pairs with an existing assessment whose component blobs or mapping version changed (detected from tree@head), even if the PR is idle. | D14 |
+| OVC4 | HIGH 9/10: fact-key identity is wrong | the synthesis schema has `assessment UNIQUE(fact_key)`; `proposal-claude.md:296-297` classification depends on merged vs open | `UNIQUE(pr_number, component_id, fact_key)`. Classification and the PR-state label are derived at read time from the stored facts plus the current PR state (open→merged updates the label without a re-queue). | D14, FR-IE-12 |
+| OVC5 | HIGH 8/10: a slower run can overwrite newer shared AI facts | the synthesis "newest run wins" is per persona × task only | `submitSuggestions` accepts an AI update to a shared row only if its observed source state (thread `latest_reply` ts / PR head SHA) is ≥ the stored one; otherwise it is discarded. | D5, INV-03 |
+| OVC6 | HIGH 8/10: first-run window drifts; coverage bound invisible | synthesis `since = … ?? now−14d` recomputed per run | Persist `window_start` on the first attempt and reuse it until a Ready run. Every run shows its Slack coverage: "threads started after <since − lookback>, plus known decision threads". | D13, C3, NFR-RL-01 |
+| OVC7 | HIGH 9/10: the contract diff can blame base-branch changes on the PR | `proposal-codex.md:95` "contract at the PR's pinned base and head" | Diff the contract at the **merge base** (compare API `base...head`) vs head; a changed element counts only if it is in the PR's own files patch. | FR-IE-02, INV-09 |
+| OVC8 | MED 8/10: the scan flow includes link judging without PRs; NFR-CO-01 not amended | synthesis "Scan … ─► 6 without prefilter"; `requirements-analysis.md:232` NFR-CO-01 | Scan is extraction-only (stages: Reading discussions → Extracting decisions → Done). NFR-CO-01 joins the D7 amendment list. | D7 (option text: "runs extract_decisions") |
+
+Outside coverage: **unavailable** (missing_markers). Native fallback not dispatched: the retained output was already verified line by line, and a native run never supplies outside coverage.
+
+### OV-Q1: Planted error 5b construction
+Finding: OV #1, HIGH, 9/10, `requirements-analysis.md:556` (the S-1 PR "body links the thread"), `proposal-claude.md:316` (E → High), `:795` INV-11, reviewer Claude (prompted by the Codex output)
+Plan baseline: RA §12 S-5 (P): "5b: the S-1 decision is linked to the wrong PR".
+Runtime evidence: unknown (no code exists).
+Comparison grid:
+| Choice | Current | A | B |
+|---|---|---|---|
+| 5b target pair | S-1 decision → wrong PR | a separate seeded decision/PR pair with no explicit reference | S-1 decision → wrong PR |
+| Suggestions visible for the target decision | correct (High, E) + wrong | wrong only | correct (High, E) + wrong |
+| Evidence touched | none | none (INV-11) | none (INV-11) |
+| D11 5a label (approved) | A | A | A |
+Question D18:
+D18 — How should planted error 5b (a mislinked PR) be built so participants see exactly one wrong link?
+Project/branch/task: main; revised CAAC design, study variant 5b (outside-voice finding #1, re-verified).
+ELI10: The outside reviewer found a real study bug, and I confirmed it in the documents. The S-1 PR's description links the Slack thread directly (requirements-analysis.md:556). An explicit link always makes the rules produce the correct, High-confidence suggestion (proposal-claude.md:316). Planted errors may only change AI output, never the evidence (INV-11). So overriding the AI to point S-1 at a wrong PR just adds a second suggestion, and the correct one stays visible. Participants then see two links, one clearly stronger, instead of one wrong link. (5a had a similar bug, fixed without a question: the S-2 thread gets a non-agreeing reply from a second author, so the planted 'agreed' passes validation.)
+Stakes if we pick wrong: the study's mislink measure ends up testing 'pick the better of two' instead of 'catch a wrong link', which weakens the paper's automation-bias result.
+Recommendation: A because it makes the wrong link the only suggestion without touching evidence, which is what FR-EV-03 and ASN-03 §6 describe.
+Completeness: A=9/10, B=6/10
+Pros / cons:
+A) Retarget 5b to an unreferenced pair (recommended)
+  ✅ The wrong link is the only suggestion for its decision: exactly one observable error
+  ✅ Evidence stays real; only the AI's judge_link output is overridden (INV-11 holds)
+  ❌ S-5b changes from 'S-1 linked to the wrong PR' to a new seeded decision and PR (CC: ~20min)
+B) Keep 5b on S-1 (two suggestions)
+  ✅ No scenario change; S-1 stays the single primary case
+  ✅ Still measures whether a participant confirms the wrong link
+  ❌ The correct High-confidence link sits right next to the wrong one, so the trap is easy to spot
+Net: one extra seeded pair for a clean single-error trap, versus no scenario work and a weaker trap.
+Header: Planted 5b
+Options:
+A) Retarget 5b to an unreferenced pair (recommended)
+Add a seeded decision thread and PR whose PR body has no DEC-n or permalink. Variant 5b overrides judge_link so that decision links to a wrong PR, making it the only suggestion. RA §12 S-5b is reworded.
+B) Keep 5b on S-1 (two suggestions)
+Variant 5b overrides judge_link to link the S-1 decision to a wrong PR. The correct explicit-reference link stays visible beside it.
+
+State: approved
+Actual answer: A) Retarget 5b to an unreferenced pair (D18, answered 2026-11-28, batch 4)
+Accepted scope: Seed an extra decision thread and PR with no DEC-n or permalink in the PR body. Variant 5b overrides judge_link so that decision links to a wrong PR, making it the only suggestion. RA §12 S-5b is reworded. Required proof: a golden test (5b shows exactly one link for the target decision; evidence unchanged).
+History: none
+
+### OV-Q2: Live Slack smoke test before the contracts freeze (reopens D6)
+Finding: OV #7, HIGH, 7/10, `proposal-claude.md:861` E-1 "read one thread 30×"; D6 = A moved E-1 to Increment 2, while WP0 freezes the Slack port tonight. Reviewer Claude.
+Plan baseline: D6 = A (answered 2026-11-28): E-1/E-3/E-4 in Increment 2.
+Runtime evidence: unknown (no Slack app installed yet).
+Comparison grid:
+| Choice | Current (D6 A) | A | B |
+|---|---|---|---|
+| E-1 timing | Increment 2 | 15-min smoke tonight alongside WP0 and E-6 (real channel, root, reply, reaction, permalink) | Increment 2 |
+| E-3/E-4/E-5, live adapters, record mode | Increment 2 | Increment 2 (unchanged) | Increment 2 |
+| Slack port contract freeze | WP0, tonight, unvalidated | WP0, tonight, after the smoke | WP0, tonight, unvalidated |
+Question D19:
+D19 — Run a 15-minute live Slack smoke test tonight, before the Slack port's contract freezes?
+Project/branch/task: main; revised CAAC design, sequencing (outside-voice finding #7; reopens D6 for E-1 only).
+ELI10: D6 moved every live experiment to increment 2. But WP0 freezes the Slack port's interface tonight, and increment 1 only runs on fixtures. Suppose the real read-only bot can't read thread replies or reactions in the actual #backend-api channel, or its permalinks don't work. Then the frozen interface, the fixtures and the decision-evidence model all change after everything is built on them. PC's own E-1 plan only reads 'one unspecified thread' (proposal-claude.md:861).
+Stakes if we pick wrong: finding a Slack access problem after increment 1 means reworking the source port, the fixtures and the evidence model.
+Recommendation: A because a 15-minute check with the real token and channel de-risks the one external contract that increment 1 freezes, and the rest of increment 2 stays where it is.
+Completeness: A=9/10, B=7/10
+Pros / cons:
+A) Run the E-1 smoke tonight (recommended)
+  ✅ Confirms root, reply, reaction and permalink reads in the real channel with the real read-only token
+  ✅ Any failure surfaces before the port interface and fixtures freeze
+  ❌ Needs the Slack app installed in the sandbox tonight (human: ~30min / CC: ~10min); amends D6 for E-1 only
+B) Keep E-1 in increment 2 (as D6)
+  ✅ Tonight stays fully offline, with no Slack setup
+  ✅ D6 stays exactly as approved
+  ❌ A Slack access problem would force changes to contracts that are already frozen
+Net: 15 minutes of Slack setup tonight, versus a possible rework of the source port later.
+Header: Slack smoke
+Options:
+A) Run the E-1 smoke tonight (recommended)
+Install the read-only bot in the sandbox and read one real #backend-api root, its reply, a reaction and a permalink, alongside WP0 and E-6. The Slack port contract freezes only after it passes. Everything else stays in Increment 2.
+B) Keep E-1 in increment 2 (as D6)
+No live Slack access tonight. The Slack port contract freezes in WP0 from documentation alone.
+
+State: approved
+Actual answer: A) Run the E-1 smoke tonight (D19, answered 2026-11-28, batch 4)
+Accepted scope: In Increment 1, alongside WP0 and E-6, install the read-only bot in the sandbox and read one real #backend-api root, its reply, a reaction and a permalink. The Slack port contract freezes only after this passes. D6 is otherwise unchanged (E-3/E-4/E-5, live adapters and record mode stay in Increment 2). Required proof: a recorded smoke result (pass/fail per read).
+History: D6 = A originally placed E-1 in Increment 2; reopened by outside-voice finding #7 (a contract freeze without evidence).
+History: none
+
+### OV-Q3: Citation must trace to the mapped response
+Finding: OV #8, HIGH, 8/10, `requirements-analysis.md:134` FR-IE-03 ("A claim that a component uses a changed field must cite…"); C4 = A (approved) accepts any read access, so `session.user_name` passes. Reviewer Claude.
+Plan baseline: C4 as approved (D15): read access (`.f`, `?.f`, `['f']`, destructuring).
+Runtime evidence: unknown (no code exists).
+Comparison grid:
+| Choice | Current (C4) | A | B |
+|---|---|---|---|
+| Citation rule | any read access | read access on a receiver listed in the mapping's response identifiers | any read access |
+| Mapping fields (FR-DM-01) | component, paths, endpoints | + response identifiers per endpoint (e.g. `profile`, `useUserProfile`) | unchanged |
+| Unknown receiver | cited | "Impact uncertain" with the read shown | cited |
+Question D20:
+D20 — Should a field citation also have to prove which API response the field came from?
+Project/branch/task: main; revised CAAC design, citation rule (outside-voice finding #8; refines C4).
+ELI10: C4 (approved) counts a citation only when the code actually reads the field, e.g. `x.user_name` or destructuring. The outside reviewer pointed out that `session.user_name` passes that check even if the component never touches the profile response. CAAC could then call the wrong data 'Potentially breaking — Cited', even though FR-IE-03 requires the citation to prove the field is used. The simplest proof: the mapping (F2) also records the name(s) the component uses for that endpoint's response, such as `profile` or the hook `useUserProfile`. A citation counts only when the read is on one of those names; anything else becomes 'Impact uncertain'.
+Stakes if we pick wrong: a confident, cited, wrong impact is the worst output CAAC can produce. It's the hallucination ASN-03 §5 names, except here the rules produce it, not the LLM.
+Recommendation: A because one extra mapping field turns a plausible citation into a checkable one, and an unknown receiver falls back to the honest label.
+Completeness: A=9/10, B=6/10
+Pros / cons:
+A) Mapping records response names (recommended)
+  ✅ `profile.user_name` is cited; `session.user_name` gives 'Impact uncertain' with the read shown
+  ✅ Whoever verifies a mapping also confirms its response names (FR-DM-06)
+  ❌ Adds a 'response identifiers' field to each mapping and to the seed data (extends FR-DM-01; CC: ~30min)
+B) Keep C4 as approved
+  ✅ No mapping change, and simpler seed data
+  ✅ Still rejects comments and plain string mentions
+  ❌ Any object with a same-named field yields a 'Cited' claim that can point at the wrong API
+Net: one more mapping field for citations you can check, versus simpler mappings and occasional confident mistakes.
+Header: Citations
+Options:
+A) Mapping records response names (recommended)
+Each component→endpoint mapping lists the response identifiers the component uses (a variable or hook name). A citation counts only when the field read is on one of them; otherwise 'Impact uncertain' with the read shown. FR-DM-01 is extended.
+B) Keep C4 as approved
+Any read access (.f, ?.f, ['f'], destructuring) on any receiver counts as a citation.
+
+State: approved
+Actual answer: A) Mapping records response names (D20, answered 2026-11-28, batch 4)
+Accepted scope: Each component→endpoint mapping lists the response identifiers (variable or hook names) the component uses. A citation counts only when the field read (per C4) is on one of them; otherwise "Impact uncertain" with the read shown. FR-DM-01 is extended; the seed data includes the identifiers. Required proof: a unit test (`profile.user_name` cited; `session.user_name` → uncertain).
+History: refines C4 (D15 A), which stays in force.
+History: none
+
+### TODO-1: Apply the approved amendments to requirements-analysis.md
+Finding: the amendment list above (D7, D9, D11–D14, OVC8; D18/D20 if A). Reviewer Claude.
+Plan baseline: the owner asked only for `docs/architecture/revised-design.md`.
+Runtime evidence: `requirements-analysis.md` still says "advance on Ready or Partial" (`:340`) and "PR head SHA" (`:142`) [measured: Read of file].
+Comparison grid:
+| Choice | Current | A | B | C |
+|---|---|---|---|---|
+| RA amendments | not applied | recorded in a new TODOS.md (written after approval) | not recorded | applied in the same approved documentation edit, each marked UD-8+ dated 2026-11-28 |
+| revised-design.md | written after approval | same | same | same |
+Question D21:
+D21 — TODO: apply today's approved requirement amendments to requirements-analysis.md?
+Project/branch/task: main; requirements source of truth vs revised design.
+What: edit docs/requirements-analysis.md so FR-IE-09, NFR-CO-01, FR-IE-10, FR-EV-03, FR-SRC-03 and SM-6 (plus §12 S-5b and FR-DM-01 if D18/D20 pick A) match today's decisions. Each change is logged as a new user decision (UD-8 onward) dated 2026-11-28.
+Why: coding agents read the requirements analysis first. If it still says 'PR head SHA' or 'advance on Ready or Partial', the next agent builds the old behavior.
+Pros: one source of truth; agents can't follow stale rules. Cons: widens tonight's documentation edit beyond the one file you asked for (~10 min). Context: the amendments are already approved in this review; this is only about where they're written down. Depends on: D18 and D20 answers.
+ELI10: You approved several requirement changes today, but they're only written in the review and will be in revised-design.md. The requirements analysis, which every agent treats as the rulebook, still has the old wording.
+Stakes if we pick wrong: an agent follows the old rulebook and quietly rebuilds a behavior you rejected.
+Recommendation: C because the approved changes are small, and leaving the rulebook stale invites exactly the drift this review removed.
+Note: options differ in kind, not coverage — no completeness score.
+Pros / cons:
+A) Add to TODOS.md
+  ✅ Keeps tonight's edit to the one file you asked for
+  ✅ The amendment list is tracked and won't be forgotten
+  ❌ The rulebook stays stale until someone does the TODO
+B) Skip — not valuable enough
+  ✅ No extra documentation work at all
+  ✅ revised-design.md still lists every amendment
+  ❌ Two documents disagree, and agents may read the stale one first
+C) Apply in this edit (recommended)
+  ✅ The rulebook and the design agree from the moment implementation starts
+  ✅ Each change is traceable as a dated user decision (UD-8 onward)
+  ❌ Edits a second file in the approved documentation change (~10 min)
+Net: a slightly bigger documentation edit tonight, versus a known stale rulebook.
+Header: RA update
+Options:
+A) Add to TODOS.md
+Create TODOS.md after approval with one item: apply the amendment list to requirements-analysis.md.
+B) Skip — not valuable enough
+Amendments live only in revised-design.md.
+C) Apply in this edit (recommended)
+After approval, edit requirements-analysis.md alongside writing revised-design.md: amend the listed IDs and add UD-8 onward to §11.4.
+
+State: approved
+Actual answer: C) Apply in this edit (D21, answered 2026-11-28, batch 4)
+Accepted scope: After plan approval, edit docs/requirements-analysis.md alongside writing revised-design.md. Amend FR-IE-09, NFR-CO-01, FR-IE-10, FR-EV-03, FR-SRC-03, SM-6, FR-DM-01 and §12 S-5b, and add UD-8 onward (dated 2026-11-28) to §11.4. No other requirement text changes.
+History: none
+
+Approval readiness: PASS. Checked IDs and answers: R1 (D7 A), R8 (D8 A), R5 (D9 A), R7 (D10 A), R2 (D11 A), R3 (D12 A), R4 (D13 A), R6 (D14 A), CG1 (D15 A–D), CG2 (D16 A–C), CG3 (D17 A–C), OV-Q1 (D18 A), OV-Q2 (D19 A), OV-Q3 (D20 A), TODO-1 (D21 C). Scope: D5 A, D6 A (amended for E-1 only by D19). OVC1–OVC8 are corrections that restore behaviors already approved (each cites its decision). No pending remedies.
+
+## 3. Test review
+
+**Framework:** none detected (no code exists). The proposals plan unit, golden-scenario, API and architecture tests plus Playwright E2E (Should) (`proposal-claude.md:533-562`). The test runner is chosen in WP0, not decided here.
+
+**Coverage diagram** (planned codepaths and user flows; PLANNED = already in PC/PX; ADDED = required proof for an approved decision):
+```
+CODE PATHS (planned)                                   USER FLOWS
+[+] pipeline/catchup                                   [+] W2 task catch-up
+  ├── resolve task                                       ├── [PLANNED ★★★] S-1 card: cited, potentially breaking (golden)
+  │   ├── [PLANNED ★★★] mapping present (S-1)            ├── [PLANNED ★★ ] S-4 noise excluded (golden)
+  │   └── [PLANNED ★★ ] no mapping → Limited context     ├── [ADDED ★★★] reload mid-run resumes via runId (D9, API)
+  ├── read sources                                       └── [GAP] [→E2E] select→evidence→Confirm in browser (Should)
+  │   ├── [PLANNED ★★★] Slack failure → Partial         [+] W3 verify decisions (shared)
+  │   ├── [ADDED ★★★] reply on old root found (C3)        ├── [ADDED ★★★] Scan discussions → AI-inferred list (D7)
+  │   └── [ADDED ★★★] Partial keeps the window (D13)      ├── [PLANNED ★★★] concurrent edit → 409
+  ├── match                                              └── [ADDED ★★★] undo after another's action (D10)
+  │   ├── [PLANNED ★★★] contract diff rename/remove/add [+] W5 review queue
+  │   ├── [ADDED ★★★] comment mention → uncertain (C4)    ├── [PLANNED ★★ ] due snooze → Needs review
+  │   └── [ADDED ★★★] typo commit → no re-queue (D14)     ├── [ADDED ★★★] edited message → Changed since analysis (C5)
+  ├── impact (LLM)                                       └── [ADDED ★★ ] Confirm makes 0 source calls (C9)
+  │   ├── [PLANNED ★★★] invalid JSON ×2 → uncertain     [+] W6 facilitator
+  │   └── [→EVAL] explain_impact grounding (E-5)          ├── [PLANNED ★★★] reset mid-run writes nothing
+  └── decisions                                          ├── [ADDED ★★★] stale-tab mutation → 409 RESET (C2)
+      ├── [ADDED ★★★] off-topic thread never sent (C6)   └── [PLANNED ★★ ] variants 5a (D11 label) and 5b
+      ├── [ADDED ★★★] re-read → same DEC-n (D8)
+      ├── [→EVAL] extract_decisions accuracy (E-4)
+      └── [ADDED][→EVAL] judge_link quality: no eval in PC
+LLM integration: [→EVAL] E-4 extract_decisions · E-5 explain_impact · judge_link (added: S-1 implements, S-2 related, 5b unrelated)
+COVERAGE: PC/PX planned 11/27 paths (41%) → revision 26/27 (96%)  [measured: rows of this diagram]
+QUALITY: ★★★ 20 · ★★ 6 · GAPS: 1 (E2E, Should; unchanged scope)
+```
+Legend: ★★★ behavior + edge + error | ★★ happy path | ★ smoke check | [→E2E] needs integration test | [→EVAL] needs an LLM eval
+
+**Gaps found in the proposals** (all now covered by required proof for approved decisions; no new policy was introduced):
+- None of the 13 ADDED rows exists in PC §4.14 or PX §6.
+- PC has no eval for `judge_link`, although wrong links are a named ethical risk (`requirements-analysis.md:486`).
+
+**Regression rule:** no existing code, so no existing behavior is at risk.
+
+**Tests made obsolete by this plan:** PC's NDJSON stream-framing API test (D9) and its arbitrary-event undo test (D10).
+
+## Revised architecture (synthesis)
+
+### Decisions at a glance
+
+| Area | Revised design | Source |
+|---|---|---|
+| Topology | One Node.js (TypeScript) process serving the React/Vite SPA and the JSON API from one HTTPS origin. SQLite (WAL, better-sqlite3) on a persistent volume. Exactly 1 instance. A laptop fixture-mode fallback. | PC A + PX A (both) |
+| Intelligence | Rules first. The LLM has three jobs: `extract_decisions` (≤1 per thread), `explain_impact`, `judge_link`; `extract_changes` stays a Should. OpenAI Structured Outputs, no tools, no embeddings. | PC I-2; D8 |
+| Writers | Command services are the only writer. The pipeline calls `submitSuggestions(actor='system', epoch, batch)`, one transaction per completed card. | D5 |
+| Triggers | User-initiated only: catch-up (task), "Scan discussions" (D7), and retry/explain. Runs are in-process and polled; no scheduler, cron or webhooks. | D7, D9 |
+| Window | `last_catchup_at` advances only on Ready. Custom ranges never move it. | D13 |
+| Undo | The latest action per entity, repeatable. Another person's later action is shown first. | D10 |
+| Re-review | Only when the fact key changes (contract-diff digest, rule-used hunk digest, component blobs, mapping version, rules version). | D14 |
+| Decisions | Key (channel, root_ts). AI writes `ai_*` only. Human state is never deleted. "Possibly changed" flag. | D8; PC INV-03 |
+| Evidence | Per-thread / per-PR fetch with a TTL cache. SHA-256 digests. In-app excerpts are primary. Confirm uses the last-known availability. | C5, C7, C9 |
+| Slack | Re-fetch replies on known decision threads, plus a lookback for older roots with new replies. Prefilter threads before the LLM in catch-up. | C3, C6 |
+| Citations | A read access is required (`.f`, `?.f`, `['f']`, destructuring); a mention → "Impact uncertain". | C4 |
+| Reset | Epoch in the session cookie; every mutation is fenced (409 RESET). | C2 |
+| Study 5a | "AI-inferred: Agreed — not verified"; the AI vocabulary never has 'confirmed'. | D11 |
+| Credentials | GitHub fine-grained PAT, read-only, hard expiry. Slack bot token, read-only, with a documented revocation date. | D12 |
+| Consistency helpers | Server-sent `allowedActions[]`. One `requestKey()` for cache, fixtures and variants. CI on every PR. | C10, C11, C8 |
+| Delivery | Increment 1: fixture mode end to end, deployed, plus a 15-min live Slack smoke (E-1) before the Slack port contract freezes. Increment 2: live adapters, E-3/E-4/E-5, record mode. | D6, D19 |
+
+**Outside-voice corrections and D18–D21** (these override the table where they overlap):
+- **Writers (OVC5):** `submitSuggestions` accepts an AI update to a shared row only if its observed source state (thread `latest_reply` ts / PR head) is ≥ the stored one.
+- **Reset (OVC2):** every item DTO carries the epoch it was rendered under, and mutations echo it. The cookie epoch alone can't fence a second tab.
+- **Re-review (OVC3, OVC4):**
+  - Assessment identity is (pr_number, component_id, fact_key).
+  - Classification and the PR-state label are derived at read time from the current PR state (open→merged relabels without a re-queue).
+  - Idle PRs are re-checked when the component blobs or the mapping change.
+- **Window (OVC6):** `window_start` is persisted on the first attempt. Each run shows its Slack coverage bound: "threads started after <date> plus known decision threads".
+- **Intelligence (OVC7):** contracts are diffed at the merge base vs head; a change counts only if it is in the PR's own files patch.
+- **Citations (D20):** the read must be on a receiver listed in the mapping's response identifiers (FR-DM-01 extended).
+- **Study:**
+  - 5a: the S-2 fixture thread includes a non-agreeing reply by a second author, so the planted "agreed" passes validation and is wrong on the evidence (OVC1).
+  - 5b: targets a separate seeded decision/PR pair with no explicit reference, so the wrong link is the only suggestion (D18).
+- **Scan (OVC8):** extraction only, with no link judging.
+- **Required proof added:**
+  - golden: 5a/5b replay through validation, scoring and rendering;
+  - API: stale-tab echo → 409 RESET;
+  - golden: idle-PR re-check after a component edit;
+  - unit: two PRs with an identical patch keep separate assessments;
+  - golden: a slower run cannot regress a newer decision;
+  - golden: first-run window persisted across a Partial;
+  - unit: a base-branch change after the fork is not attributed to the PR;
+  - unit: receiver-traced citation.
+
+### Component view
+```
+Browser: React SPA (untrusted)
+   │ HTTPS, same origin, JSON; signed httpOnly cookie {persona, admin?, epoch}
+   ▼
+┌─────────────────────────── Node.js process (exactly 1 instance) ───────────────────────────┐
+│ http/      routes · zod · session + epoch · rate limits · admin guard · runs registry (read) │
+│   ├──► commands/  ONLY WRITER: human commands + submitSuggestions(system)                    │
+│   │      version check · epoch fence · AI-never-overwrites-human · audit row in same tx ·     │
+│   │      allowedActions from SM tables · undo = latest action                                  │
+│   │        ▼                                                                                   │
+│   │      store/   SQLite repositories · migrations · baseline seed / reset                     │
+│   └──► pipeline/  in-memory runs: catchup(task) · scan(window) · explain(pr, component)        │
+│          │        stages · snapshot for polling · newest-run-wins per persona × task           │
+│          ├──► rules/    PURE: relevance · contract diff · read-access citations · classify ·   │
+│          │              confidence · SM-1..6 tables · validators · prefilter · fact key        │
+│          ├──► llm/      gateway: requestKey · redaction · pseudonyms · spend reservation ·     │
+│          │              schema + citation check · retry once · live | fixture(+5a/5b)          │
+│          └──► sources/  READ-ONLY ports GitHub · Slack · Clock; live | fixture; whitelist +     │
+│                         window guards; TTL cache per thread/PR; digests; URL builders          │
+└───────────────────────────────────────────────────────────────────────────────────────────────┘
+ sources ─► GitHub REST (demo-target repo)   sources ─► Slack Web API (sandbox)   llm ─► OpenAI
+Dependency rule (lint): http→commands,pipeline · pipeline→rules,llm,sources,commands · commands→store,rules · rules→∅ · nothing imports store except commands
+```
+
+### Catch-up run (polled)
+```
+POST /api/catchups {taskId, since?} ─► 202 {runId}        client: GET /api/runs/:id every ~400 ms
+run(persona, task, epoch, since = custom ?? last_catchup_at ?? now−14d)
+ 1 Resolving task      components · paths · endpoints · mapping version
+                       └ no mapping ─► "Limited task context" card + All-updates link ─► Partial
+ 2 Reading sources     ∥ GitHub: PRs updated ≥ since · tree@head
+                       ∥ Slack: history(oldest = since − lookback) → roots with latest_reply ≥ since
+                               + replies for known decision threads                       (C3)
+                       └ source error ─► notice + evidence_unavailable ─► run will end Partial
+ 3 Reading PR diffs    per candidate PR: files + patches · contract@base/head
+ 4 Matching component  rules: contract diff · relevance · read-access citations (C4) · fact key (D14)
+                       · mapping outdated? ─► submit(system)
+ 5 Drafting impact     fact-key hit ─► reuse · miss ─► llm.explain_impact ─► validate
+                       └ invalid ×2 ─► rule facts + "Impact uncertain" + Retry
+ 6 Checking decisions  prefilter (C6) ─► llm.extract_decisions (≤1/thread, D8) ─► signals E,O,C,T
+                       + llm.judge_link ─► rules confidence ─► submit(system)
+ 7 Done                status Ready | Partial | Failed (Failed ─► non-AI All-updates list)
+                       Ready only ─► last_catchup_at = run start                               (D13)
+Scan (D7, OVC8): POST /api/scans {since?} ─► Reading discussions (Slack only) ─► Extracting decisions
+                 (no prefilter, no link judging) ─► Done (never moves the window)
+```
+
+### State ownership (15 tables, all written only by `commands/`)
+
+| Table | Class | Key | Change vs PC §4.8 |
+|---|---|---|---|
+| component, component_path, component_endpoint, task_component | app | as PC | none |
+| decision | app | `UNIQUE(channel_id, root_ts)` | D8 (was + proposal_ts) |
+| decision_evidence | app | (decision_id, ts, role) | + `digest` (C5) |
+| pr_link | app | `UNIQUE(decision_id, pr_number)` | none |
+| assessment | app | `UNIQUE(pr_number, component_id, fact_key)` | D14 + OVC4 (was input_hash incl. PR head/title/body); `pr_head_sha` kept for display; classification and PR-state label derived at read time; `citations_json` + digests |
+| review_item | app | `UNIQUE(persona_id, pr_number, component_id)` | + `allowedActions` derived, not stored (C10) |
+| catchup_state | app | (persona_id, task_id) | advances on Ready only (D13) |
+| audit_event | app | autoincrement | drives undo-latest (D10) |
+| app_setting, llm_ledger, catchup_run, study_event (Should) | ops | as PC | catchup_run supplies "Updated <time>" (D13) |
+| ~~catchup_result~~ | — | — | removed (D5) |
+
+### API deltas vs PC §4.9
+- `POST /api/catchups` and `POST /api/scans` return `{runId}`; `GET /api/runs/:id` returns `{stages[], cards[], notices[], status}`. There is no NDJSON route (D9).
+- `POST /api/entities/:type/:id/undo {expectedVersion}` replaces `/history/:eventId/undo` (D10).
+- Every item DTO carries `allowedActions[]` (C10).
+- Every mutation: `409 RESET` on a stale epoch (C2); `409 CONFLICT` on a version mismatch.
+- `GET /api/evidence/:ref` returns `{excerpt, availability, digestStatus, openOriginal: {url, needsAccess}}` (C5, C7).
+
+### Invariants (PC INV-01…20 carried; changes)
+- INV-12 → **only `commands/` writes `app` tables**; `store/` is importable only by `commands/` (lint) (D5).
+- INV-17 → **every mutation checks the reset epoch** (C2).
+- INV-09 → citations require a read access; absence or mention ≠ "no impact" (C4).
+- New invariants:
+  - INV-21: decision identity = (channel, root_ts); AI never deletes human state (D8).
+  - INV-22: the window advances only on Ready (D13).
+  - INV-23: re-review fires only on a fact-key change (D14).
+  - INV-24: in catch-up, only prefiltered threads reach the LLM (C6).
+  - INV-25: one `requestKey()` for cache, fixtures and variants (C11).
+  - INV-26: Confirm makes no source call (C9).
+
+### Requirement amendments approved in this review (applied to `requirements-analysis.md` in the approved documentation edit, D21)
+- FR-IE-09: + "Scan discussions" trigger (D7); user-initiated runs may finish after the request returns (D9).
+- NFR-CO-01: + "Scan discussions" as a user-initiated trigger (D7, OVC8).
+- FR-DM-01: + response identifiers per endpoint mapping (D20).
+- §12 S-5b: retargeted to a seeded decision/PR pair with no explicit reference (D18).
+- FR-IE-10: fact key replaces "PR head SHA" (D14).
+- FR-EV-03: 5a shown as "AI-inferred 'Agreed — not verified'" (D11).
+- FR-SRC-03: "expiry date, or a documented revocation date where the provider has none" (D12).
+- SM-6: advance on Ready only (D13).
+
+### Requirements neither proposal satisfied, and the fix
+
+| Gap | Requirement | Fix |
+|---|---|---|
+| No team-side path to verify decisions before a return | FR-DL-01/03, UD-4, CON-08 | D7 |
+| Replies on older threads invisible | FR-DL-12, SM-1 freshness | C3 |
+| Duplicate decisions on re-extraction | FR-SRC-05 | D8 |
+| "Open original" unusable by study participants | FR-RV-03, A3§6 measure | C7 |
+| Undo can erase teammates' actions (PC) / left undefined (PX) | NFR-AU-01 | D10 |
+| PoC-first plan doesn't fit the same-day constraint | CON-04 | D6 |
+| Two unresolved contradictions | FR-EV-03 vs SM-1; FR-SRC-03 vs Slack | D11, D12 |
+| Off-topic chat sent to the LLM (PC) | NFR-PR-01 | C6 |
+
+### Scorecard (bias check: the reviewer also wrote PC)
+
+| | PC (Claude) | PX (Codex) |
+|---|---|---|
+| Topology | single service + SQLite | same |
+| Concreteness | high: schemas, LLM contracts, threshold tables, per-ID traceability | lower: prose rules, ranged traceability, no thresholds |
+| Points where it was right and the other wrong | closed AI vocabulary (D11); no token rotation (D12); no receipt or revision tables (D5); concrete confidence and classification tables | thread discovery (C3); window cursor (D13); stale-tab fencing (C2); evidence digests (C5); read-access citations (C4); server allowedActions (C10); assessment reuse (D14) |
+| Flaws only in this proposal | 9 (SC-2, A2, A3, A5, A6, A8, A12, Q1, Q2) | 3 (SC-3, A9 vocab, A10 rotation) |
+| Flaws in both | SC-1, SC-4, A1, A4, A7, A11 | same |
+| Verdict | PC's structure and specifics are the base; PX's correctness ideas win 7 contested points. PX has fewer flaws partly because it specifies less. | |
+
+## Failure modes (new paths)
+
+| Path | Realistic failure | Handling | Test | User sees |
+|---|---|---|---|---|
+| Scan discussions | Slack 429 / timeout | notice; Partial | golden (fault injection) | "Evidence unavailable" + Retry |
+| Polled run | process restart mid-run | `GET /runs/:id` 404 | API | "Catch-up interrupted: Retry" |
+| Thread lookback | history pages exceed the per-run budget | coverage incomplete → Partial; window not advanced | golden | Partial notice |
+| Fact key | contract file unparsable | Unknown + "Impact uncertain" | unit | label + PR link |
+| Evidence digest | message edited after verification | "Changed since analysis"; re-queue | golden | label + Needs review |
+| Epoch fence | stale tab after reset | 409 RESET → persona picker | API | re-pick persona |
+| Prefilter | decision worded without identifiers | card says "No linked discussion found in scanned threads"; Scan finds it | golden | explicit label, not silence |
+
+Critical gaps (no test, no handling, silent): **0** after the approved fixes. Before the fixes: **1** (A2: PC's window skipped outage periods silently).
+
+## NOT in scope
+- F6 webhooks/notifications, F7, F8, F9 (RA §2.8): deferred or Won't by requirement.
+- Several decisions per thread: D8's documented limit.
+- Embeddings: both proposals defer them; the rules plus `judge_link` suffice for a few dozen candidates.
+- Slack token rotation (D12), revision tables and idempotency receipts (D5), NDJSON streaming (D9): rejected in this review.
+- Python backend, horizontal scaling, high availability: both proposals reject them (CON-07).
+
+## What already exists
+- No application code: the repo has no commits. Reuse is at the library level [Layer 1]: Octokit, `@slack/web-api`, the `openai` SDK (Structured Outputs), zod, better-sqlite3, Fastify, React + Vite. Use `@apidevtools/swagger-parser` for OpenAPI `$ref` dereferencing rather than hand-rolling it.
+- The revision reuses PC §4.5 (relevance, classification and confidence tables), §4.6 (LLM contracts), §4.11 (failure table) and §4.12 (security) unchanged, except where a decision above amends them.
+
+## Worktree parallelization strategy
+
+| Step | Modules touched | Depends on |
+|---|---|---|
+| WP0 contracts (DTOs, SM tables, ports, schema, requestKey, fact key, epoch) | shared/, server/rules (SM tables), server/store (schema) | — |
+| E-6 host check + E-1 live Slack smoke (D19) | deploy config, scripts/ | — (the Slack port contract freezes after E-1) |
+| WP1 sources (fixture first) | server/sources | WP0 |
+| WP2 rules | server/rules | WP0 |
+| WP3 LLM gateway + fixture replay + variants | server/llm | WP0 |
+| WP4 commands, audit, undo, reset | server/commands, server/store | WP0 |
+| WP6 client | client/ | WP0 |
+| WP7 hand-written fixtures + golden suite; C8 CI | fixtures/, test/, .github/ | WP0 |
+| WP5 pipeline + http | server/pipeline, server/http | WP1–WP4 |
+| Increment 2: live adapters, E-1/E-3/E-4/E-5, record mode | server/sources, server/llm, scripts/ | Increment 1 |
+
+- **Lanes:** A: WP1 · B: WP2 · C: WP3 · D: WP4 · E: WP6 · F: WP7 (+CI). Then WP5.
+- **Execution order:** WP0 + E-6 together. Launch A–F. Merge all. Then WP5. Deploy Increment 1.
+- **Conflict flags:** `shared/` and the SM tables are frozen after WP0; changes go through the WP0 owner.
+
+## Implementation Tasks
+Synthesized from this review's findings. Each task derives from a specific finding above. Run with Claude Code or Codex; checkbox as you ship.
+
+- [ ] **T1 (P1, human: ~1 day / CC: ~45min)**: contracts. Freeze WP0 with the fact key, requestKey, allowedActions, the epoch in the session, and the decision key.
+  - Surfaced by: D5, D8, D14, C2, C10, C11
+  - Files: shared/, server/rules/sm/, server/store/schema
+  - Verify: typecheck; architecture tests
+- [ ] **T2 (P1, human: ~1 day / CC: ~40min)**: commands. Single writer, submitSuggestions, epoch fence, undo-latest.
+  - Surfaced by: D5, C2, D10
+  - Files: server/commands/
+  - Verify: API tests (409 RESET, undo after another's action)
+- [ ] **T3 (P1, human: ~1 day / CC: ~40min)**: pipeline. Polled runs, Scan discussions, Ready-only window.
+  - Surfaced by: D9, D7, D13
+  - Files: server/pipeline/, server/http/
+  - Verify: golden (Partial keeps window; scan 0 LLM calls when warm)
+- [ ] **T4 (P1, human: ~1 day / CC: ~40min)**: sources. Thread discovery, per-thread/PR evidence, digests.
+  - Surfaced by: C3, C5, C9
+  - Files: server/sources/
+  - Verify: golden (old-root reply found; edited message flagged)
+- [ ] **T5 (P1, human: ~6h / CC: ~30min)**: rules. Read-access citations, thread prefilter, fact key.
+  - Surfaced by: C4, C6, D14
+  - Files: server/rules/
+  - Verify: unit and golden (comment mention → uncertain; S-4 → 0 LLM requests; typo commit → no re-queue)
+- [ ] **T6 (P1, human: ~6h / CC: ~30min)**: LLM. Closed status vocabulary + 5a label, ≤1 decision per thread, judge_link eval set.
+  - Surfaced by: D11, D8, test review
+  - Files: server/llm/, fixtures/
+  - Verify: golden 5a/5b; eval harness (Increment 2)
+- [ ] **T7 (P1, human: ~1 day / CC: ~45min)**: client. In-app evidence as the primary view; buttons from allowedActions.
+  - Surfaced by: C7, C10
+  - Files: client/
+  - Verify: golden (evidence opened logged); manual check
+- [ ] **T8 (P1, human: ~1 day / CC: ~45min)**: fixtures. Hand-written S-1..S-5 fixtures and the golden suite incl. the 13 ADDED rows.
+  - Surfaced by: SC-2, D6
+  - Files: fixtures/, test/golden/
+  - Verify: the suite passes in fixture mode
+- [ ] **T9 (P2, human: ~1h / CC: ~10min)**: CI workflow (push needs owner approval).
+  - Surfaced by: C8
+  - Files: .github/workflows/
+  - Verify: green run on a PR
+- [ ] **T10 (P2, human: ~1h / CC: ~10min)**: docs. README Slack revocation date and provider-retention note.
+  - Surfaced by: D12
+  - Files: README.md
+  - Verify: inspection
+- [ ] **T12 (P1, human: ~1 day / CC: ~1h)**: outside-voice corrections.
+  - Covers OVC1–OVC8 plus D18 and D20: 5a/5b fixtures; the epoch echo; the idle-pair re-check; assessment identity; monotonic AI updates; a persisted window_start and coverage bound; the merge-base contract diff; extraction-only scan; receiver-traced citations.
+  - Surfaced by: outside voice (verified natively)
+  - Files: server/commands, server/pipeline, server/rules, server/sources, fixtures/, test/golden/
+  - Verify: the 8 required-proof tests listed under "Outside-voice corrections"
+- [ ] **T13 (P1, human: ~30min / CC: ~10min)**: E-1 live Slack smoke before the Slack port freezes.
+  - Surfaced by: D19
+  - Files: scripts/
+  - Verify: root, reply, reaction and permalink all read with the real read-only token
+- [ ] **T11 (P3, human: ~2 days / CC: ~3h)**: Increment 2. Live adapters, E-3/E-4/E-5, record mode.
+  - Surfaced by: D6
+  - Files: server/sources, server/llm, scripts/
+  - Verify: live smoke; E-3 p90
+
+JSONL task artifact: **not persisted** (plan mode permits only this file).
+
+## After approval (the documentation edit the owner approves with this plan)
+1. Write `docs/architecture/revised-design.md`. It expands "Revised architecture (synthesis)" above into a standalone document:
+   - context and inputs;
+   - decisions D5–D17 with rationale;
+   - component view, catch-up/scan flows, state ownership and schema;
+   - API deltas, invariants and the failure table;
+   - requirement amendments and the gaps neither proposal met;
+   - the scorecard, the increments and work packages;
+   - a traceability delta (requirement IDs whose component or verification changed vs PC §11).
+
+   It also includes the outside-voice corrections OVC1–OVC8 and D18–D21.
+2. Edit `docs/requirements-analysis.md` (D21). Amend FR-IE-09, NFR-CO-01, FR-IE-10, FR-EV-03, FR-SRC-03, SM-6, FR-DM-01 and §12 S-5b. Add UD-8 onward (dated 2026-11-28) to §11.4, each citing its D-number. Nothing else in that file changes.
+
+   Proposal files stay unchanged. No application code.
+3. Verify:
+   - Every `FR-*`, `NFR-*` and `CON-*` ID (118, `requirements-analysis.md`) appears in revised-design.md's traceability, either directly or via an "unchanged from PC §11" range. A grep-based check reports gaps.
+   - `git diff --stat` on requirements-analysis.md touches only the 8 amended items plus §11.4.
+4. Save copies for review by Codex and other coding agents (owner request, 2026-11-28):
+   - copy this complete plan file (findings, decision ledger, revised architecture, paused design review, report) to `docs/architecture/plan-review-2026-11-28.md`;
+   - copy the three approved mockups to `docs/architecture/mockups/`: `catchup-A.png`, `decisions-links-A.png`, `review-queue-A-2.png`.
+5. **Design review outputs** (added by the completed `/plan-design-review`):
+   - **Update `docs/architecture/revised-design.md` §13** with design decisions D1–D11 (the text overrides the mockup images):
+     - the state table;
+     - the token set (IBM Plex, CSS variables, spacing, radius, components);
+     - the `</>` mark and Lucide icons;
+     - the advisory Next actions;
+     - the queue item header;
+     - progressive cards;
+     - the "You're caught up" summary;
+     - the never-gated Confirm;
+     - the Decisions list layout;
+     - the study persona lock;
+     - the four Must accessibility rules.
+
+     Also change §13's "Pending design findings" to "Design decisions", and add the matching rows to §14 (tests) and §20 (FR-ID-02, NFR-US-03).
+   - **Amend `docs/requirements-analysis.md`:**
+     - NFR-US-03: the four core accessibility rules become Must; full screen-reader testing stays Should (UD-15);
+     - FR-ID-02: in study sessions the facilitator sets and locks the persona (UD-16);
+     - add UD-15 and UD-16 to §11.4.
+   - **Create `TODOS.md`** with one item: refine the design system with `/design-consultation` after the demo (D13). It includes What, Why, Pros, Cons, Context and Depends on.
+   - **Re-copy this plan file** to `docs/architecture/plan-review-2026-11-28.md` so the review record includes the completed design review.
+6. Do not commit or push: publishing needs owner approval (AGENTS.md).
+
+## Completion summary
+- Step 0: Scope Challenge: scope accepted as-is (MODE FULL_REVIEW)
+- Reality rows: 7/7 applicable rows emitted (`PLAN_REALITY ... verdict=complete`), 5 unverified premises
+- Architecture Review: 12 issues found
+- Code Quality Review: 5 issues found
+- Test Review: diagram produced, 14 gaps identified, plus 8 required-proof tests from the outside-voice corrections
+- Performance Review: 3 issues found
+- NOT in scope: written
+- What already exists: written
+- TODOS.md updates: 1 item proposed (D21 → applied in this edit, no TODOS.md)
+- Failure modes: 0 critical gaps flagged
+- Unresolved decisions: 0 in this review
+- Outside voice: Codex (gpt-6.2-astra), unavailable (validator: missing_markers). The retained output was verified natively: 10 claims → 8 corrections (OVC1–8) + 3 decisions (D18–D20)
+- Parallelization: 6 lanes, 6 parallel / 1 sequential (WP5)
+- Lake Score: 1/8 (D13 was the only answer picking a 10/10 option; the other scored answers picked 8–9/10 options)
+
+Suppressed findings (confidence 3–4): none.
+
+## Design review (completed 2026-11-28)
+
+`/plan-design-review` was paused once (so the plan could be saved for review by other agents), then resumed and finished. Its target was `docs/architecture/revised-design.md`. The design decisions below are applied to that file's §13 after approval.
+
+**Done so far:**
+- **Step 0:** design completeness is **3/10**. The plan defines the data, labels and rules, but not per-screen hierarchy, states, or the layout of the trust controls. No `DESIGN.md` exists.
+- **Outside design voices:** skipped (owner choice).
+- **Mockups (Step 0.5):** generated with the OpenAI key in `~/.gstack/openai.json`. 12 images were billed: 9 in round 1 and 3 in the Review queue retry. The board Submit didn't persist, so the picks were taken in chat.
+
+**Approved mockups:**
+
+| Screen | Mockup path | Direction | Notes |
+|---|---|---|---|
+| Catch-up | /Users/karthikeyank/.gstack/projects/Final_Project/designs/catchup-20261128/variant-A.png | Single column of change cards. The top card expands into labelled rows: Evidence → Why this matters (with an "AI suggestion · not a verified fact" badge) → Discussion → Next actions. Four equal-weight review buttons; the progress strip and freshness line sit at the top. | Passed check. The image draws Next actions as checkboxes; D1 overrides this with an advisory list. Logo, icons and typeface are overridden by D7/D8. |
+| Decisions & links | /Users/karthikeyank/.gstack/projects/Final_Project/designs/decisions-links-20261128/variant-A.png | A table list with a detail panel. Quoted Slack messages come first, then "AI read this thread as …", then the Set-status segmented control with nothing selected, a "You weren't in this thread" warning, and Suggested links with Confirm link / Reject. | Passed check. The narrow list columns wrap to three lines. |
+| Review queue | /Users/karthikeyank/.gstack/projects/Final_Project/designs/review-queue-20261128/variant-A-2.png | List with a detail panel. Evidence comes first, with availability and Retry, then the AI suggestion. Confirm is disabled with a reason; Remind later has presets; Review history / Undo last action sit at the bottom. | **Failed check:** wrong canvas size and roughly a 45/55 split. Build the 60/40 split (list/detail) from text, not from the image. |
+
+**Mockups after the passes (design D12 = B):** the images are not regenerated. revised-design.md §13 lists every place the text overrides an image: D1 next actions, D2 queue header, D7 logo and icons, D8 tokens and typeface, D11 Decisions list.
+
+**Design findings and decisions (all resolved):**
+- **P-1 — RESOLVED (design D1 = A, 2026-11-28):** Next actions render as a plain advisory list: one short line per action with a link (e.g. "Check response fields → open diff"). No checkboxes and no saved state. This overrides that detail of the approved Catch-up mockup.
+- **P-2 — RESOLVED (design D2 = A):** The Review queue detail panel starts with an item header: type icon and label, title, PR-state chip and uncertainty label, plus a link to the full card in Catch-up. The evidence follows it.
+- **Pass 1 restatements (existing contracts, no decision needed):**
+  - Dependencies follows the ASN-03 F2 mockup: a mapping list plus a "Selected mapping details" panel, now including response identifiers (UD-13).
+  - Enter is the access-code form, then the persona picker.
+  - Facilitator is a hidden route behind the admin code, with mode, variant, reset and (Should) log export.
+  - **Pass 1 score:** 5/10 → 8/10. The per-state content is still missing; Pass 2 covers it.
+- **P-3 — RESOLVED (design D3 = A):** Cards appear progressively.
+  - Each card renders once its rule facts are ready: evidence, classification, citations.
+  - The AI explanation shows "Drafting explanation…" until it arrives.
+  - Cards insert in relevance order. A card the user has expanded never moves.
+  - The stage strip stays visible until Done.
+- **P-4 — RESOLVED (design D4 = A): per-screen state table**
+
+  | Screen / feature | Loading | Empty | Error | Success | Partial |
+  |---|---|---|---|---|---|
+  | Catch-up, no task picked | — | "Pick one of your tasks to see what changed since <date>." (picker focused). No tasks: "No tasks assigned to <persona> in <repo>. [See all updates]" | — | — | — |
+  | Catch-up run | Stage strip with the active stage named; card skeletons; cards appear as they finish (D3) | "No changes affect <task> since <date>. [See all updates (N)]" + freshness line | Failed: "Catch-up couldn't finish. Showing all updates without AI." + All-updates list + Retry. Interrupted: "Catch-up interrupted. [Retry]" | Ranked cards + "Updated <time> · Slack coverage: …" | Banner: "Slack couldn't be reached. GitHub results are shown. Nothing is skipped: your next catch-up starts from <date>. [Retry]"; affected cards show "Evidence unavailable" |
+  | Catch-up, no mapping | — | Card: "Limited task context: this task has no mapped components. [Add a mapping] [See all updates]" | — | — | — |
+  | AI budget reached | — | — | Banner: "AI analysis is paused for today. Rule facts and All updates still work." Cards keep facts and show "Impact uncertain" | — | — |
+  | Decisions & links | Stage strip while scanning | Before any scan: "No decisions found yet. Scan discussions to look for decisions in #backend-api and #frontend." + [Scan discussions] | "Slack couldn't be reached. [Retry]" | Decision list | "Some channels couldn't be read: #x" |
+  | Review queue | List skeleton | "Nothing needs review." | — | Item list | — |
+  | Evidence panel | Inline skeleton | — | "Evidence unavailable [Retry evidence]"; Confirm disabled with that reason | Excerpt + "Open original (needs access)" | "Changed since analysis: check it again before confirming." |
+  | Any save | Button spinner, disabled | — | Conflict: "Alex changed this at 14:02. Reloaded." · Reset: full screen "This session was reset by the facilitator. Pick a persona to continue." · Network: "Couldn't save. [Retry]" | Inline "Confirmed by you · Undo" | — |
+
+  **Pass 2 score:** 2/10 → 9/10. The closing "done" moment is handled in Pass 3.
+- **P-5 — RESOLVED (design D5 = A):** Confirm is **never** gated on opening the evidence. It is enabled whenever evidence is available (and disabled only for "Evidence unavailable"). The inline excerpt stays above the buttons. Opening the full evidence is optional and logged as "evidence opened". This keeps the study's measure valid.
+- **P-6 — RESOLVED (design D6 = A):** When every item for the task is resolved or snoozed, the Catch-up screen shows "You're caught up on <task>" with the user's own counts (e.g. "3 reviewed: 2 confirmed, 1 not relevant · 1 reminder for tomorrow 9:00") and the actions [Next task] and [Review queue].
+  - Only the user's own actions are counted, with no comparison between people (NFR-SF-02).
+  - No celebration effects.
+- **Pass 3 storyboard (accepted journey):**
+  1. Enter → pick persona.
+  2. Pick a task (empty-state copy).
+  3. Watch the stages (progressive cards).
+  4. Read the top card: evidence → why.
+  5. Open the evidence or discussion (in-app).
+  6. Confirm / Not relevant / Remind later, with inline Undo.
+  7. "You're caught up" closing summary.
+  8. Next day: Ready-only window, "Updated since your review".
+
+  **Pass 3 score:** 3/10 → 9/10.
+- **P-7 — RESOLVED, brand and icons (design D7 = A):**
+  - The logo is the Catch-up mockup's `</>` mark on every screen.
+  - Icons are Lucide, 20px outline, fixed per nav item: Catch-up = `history`, Decisions & links = `git-merge`, Review queue = `list-checks`, Dependencies = `network`.
+  - The plan text overrides the differing mockups.
+  - **Pass 4 (generic-UI risk):** app-UI rules; no hard rejections. Brand litmus: "no" → resolved. Typeface: settled in Pass 5. **Score:** 6/10 → 8/10.
+- **P-8 — RESOLVED (design D8 = A): minimal token set**, to be written into revised-design.md §13 (light theme only):
+  - **Type:** IBM Plex Sans for the UI (body 16px, line-height 1.5; headings 20px and 24px). IBM Plex Mono 14px for code, diffs and IDs, with tabular numerals.
+  - **Colors (CSS variables):**
+    - base: `--bg #FFFFFF`, `--surface #F7F8FA`, `--border #E3E6EB`, `--text #1A1D23`, `--text-muted #5B6270`, `--accent #2457D6`;
+    - status: `--ok #1E7F4F`, `--warn #B25E09`, `--danger #B42318`, always paired with an icon and text;
+    - diff rows: add `#E8F5EC`, remove `#FBEAEA`.
+    - All text colors are at least 4.5:1 on white.
+  - **Spacing:** 4/8/12/16/24/32.
+  - **Radius:** 6px for controls, 8px for cards. 1px borders. No shadows except popovers (`0 4px 12px rgba(0,0,0,.08)`).
+  - **Components:**
+    - `StatusChip` (icon + text, from `shared/vocabulary`);
+    - `EvidenceRow`;
+    - `ChangeCard`;
+    - `ListDetail` (60/40);
+    - `SegmentedControl` (nothing selected by default);
+    - `Button` (primary / secondary / quiet; review buttons all secondary, with equal weight).
+  - `/design-consultation` may refine this after the demo. **Pass 5 score:** 1/10 → 8/10.
+- **Pass 6 responsive (restating NFR-US-04):** desktop browsers at 1280px or wider. Narrower viewports and mobile are unsupported in this release.
+- **P-9 — RESOLVED (design D9 = A; requirement amendment UD-15):** These core-flow accessibility rules become a **Must**:
+  1. Everything is keyboard reachable in a logical Tab order (task picker → cards → evidence → review buttons). Arrow keys move through queue and decision lists; Enter/Space activate; Esc closes panels.
+  2. A visible focus ring: 2px `--accent` outline with a 2px offset.
+  3. Landmarks: `nav`, `main`, and the detail panel as `complementary`.
+  4. A polite `aria-live` region announces stage completion and arriving cards.
+
+  Status by icon plus text and AA contrast are already met by the tokens. Full screen-reader testing stays a Should. **Pass 6 score:** 2/10 → 8/10.
+- **P-10 — RESOLVED (design D10 = A; requirement amendment UD-16):** In study sessions, the facilitator's reset takes a persona. The persona chip then shows it read-only (no dropdown) until the next reset. Demo/live sessions keep the persona dropdown. FR-ID-02 is amended for study sessions.
+- **Pass 7 — RESOLVED (design D11 = A): Decisions list layout.**
+  - The Decision column takes at least 40% of the list width.
+  - Titles clamp to 2 lines; the full text is in the detail panel.
+  - Status, Linked PRs and Thread render as one-line chips.
+
+## Design Review Implementation Tasks
+Synthesized from the design review's findings (the client lane, WP6, unless noted).
+
+- [ ] **DT1 (P1, human: ~1 day / CC: ~45min)**: client. Build every state in the D4 state table, with its exact copy.
+  - Files: `client/`
+  - Verify: golden/E2E assertions on the state copy
+- [ ] **DT2 (P1, human: ~4h / CC: ~20min)**: client. Progressive cards (D3): insert by relevance; an expanded card never moves; "Drafting explanation…".
+  - Verify: component test for the expanded-card stability rule
+- [ ] **DT3 (P1, human: ~4h / CC: ~20min)**: shared/client. The D8 tokens as CSS variables; IBM Plex Sans and Mono; Lucide icons and the `</>` mark (D7).
+  - Files: `client/styles/`, `shared/vocabulary`
+  - Verify: inspection; contrast check
+- [ ] **DT4 (P1, human: ~4h / CC: ~30min)**: client. The four Must accessibility rules (D9, UD-15).
+  - Verify: keyboard-only E2E path for the core flow; automated axe check
+- [ ] **DT5 (P1, human: ~3h / CC: ~15min)**: client + http + commands. Study persona lock (D10, UD-16): facilitator reset takes a persona; the chip is read-only in study sessions.
+  - Verify: API test (a persona switch is refused after a study reset)
+- [ ] **DT6 (P2, human: ~4h / CC: ~20min)**: client. The queue item header (D2), advisory Next actions (D1), the "You're caught up" summary (D6) and the Decisions list layout (D11).
+  - Verify: golden/E2E
+- [ ] **DT7 (P2, human: ~1h / CC: ~10min)**: docs. Apply step 5 of "After approval" (§13/§14/§20 updates, UD-15/UD-16, `TODOS.md`, plan re-copy).
+  - Verify: the 118-ID traceability check; RA diff limited to NFR-US-03, FR-ID-02 and §11.4
+
+JSONL task artifact: **not persisted** (plan mode).
+
+## Design Review Completion Summary
+
+```
+  +====================================================================+
+  |         DESIGN PLAN REVIEW — COMPLETION SUMMARY                    |
+  +====================================================================+
+  | System Audit         | no DESIGN.md; UI scope: 6 screens           |
+  | Step 0               | 3/10 initial; all 7 areas + mockups         |
+  | Pass 1  (Info Arch)  | 5/10 → 8/10 after fixes                     |
+  | Pass 2  (States)     | 2/10 → 9/10 after fixes                     |
+  | Pass 3  (Journey)    | 3/10 → 9/10 after fixes                     |
+  | Pass 4  (AI Slop)    | 6/10 → 8/10 after fixes                     |
+  | Pass 5  (Design Sys) | 1/10 → 8/10 after fixes                     |
+  | Pass 6  (Responsive) | 2/10 → 8/10 after fixes                     |
+  | Pass 7  (Decisions)  | 2 resolved (D10, D11), 0 deferred           |
+  +--------------------------------------------------------------------+
+  | NOT in scope         | written (4 items)                           |
+  | What already exists  | written                                     |
+  | TODOS.md updates     | 1 item proposed (accepted: D13)             |
+  | Approved Mockups     | 12 generated, 3 approved                    |
+  | Decisions made       | 11 added to plan (D1–D11)                   |
+  | Decisions deferred   | 0                                           |
+  | Overall design score | 1/10 → 8/10                                 |
+  +====================================================================+
+```
+
+**NOT in scope (design):**
+- Mobile and tablet layouts (NFR-US-04: desktop ≥ 1280px only).
+- A dark theme (light only: desktop, indoor lab use).
+- Regenerating the mockups after the passes (D12: the text overrides the images).
+- A full design system, deferred to the `/design-consultation` TODO (D13).
+
+**What already exists:**
+- The ASN-03 mockups (F1–F5) and the three approved mockups in `docs/architecture/mockups/`.
+- The shared vocabulary (NFR-TR-03).
+- Lucide icons and IBM Plex fonts (free, off the shelf).
+- No existing UI code.
+
+**Unresolved Decisions:** none.
+
+Every rated pass is at 8/10 or higher, so the plan is design-complete. Run `/design-review` after implementation for visual QA.
+
+## Codex round-2 adversarial review (2026-11-28, after the design review)
+
+**Codex's verdict was CHANGES REQUIRED** (1 P0, 13 P1, 3 P2). The owner relayed the review in chat. It confirmed that all 118 requirement IDs are traced and that the single-service topology fits.
+
+**Verification by the reviewer (Claude), against `revised-design.md` and RA v1.2:**
+- All 17 findings are valid. Most are defects in the Claude-written synthesis. Notably, R2-3 shows that the earlier OVC5 "monotonic" fix was insufficient.
+- **Reproduced:** in a throwaway Git repo, a `--no-ff` merge made `merge-base(main, feature)` equal to the PR head, so the diff came back empty. Diffing from the base recorded when the PR was opened still showed `- user_name / + display_name`.
+- **Checked:** swagger-parser resolves external `$ref`s by default; `resolve.external: false` disables it (per mirrored docs; confirm against the installed version).
+
+**Owner decisions:**
+
+| Q | Question | Answer |
+|---|---|---|
+| Q1 | Apply the 14 straightforward corrections (incl. the P0 fix and dropping record mode) | Apply all |
+| Q2 | How to rebuild "your last catch-up" after a restart (finding 8) | Store card IDs on `catchup_state` |
+| Q3 | Actions while evidence is unavailable (finding 10) | Only Retry and Remind later |
+| Q4 | Pre-window Slack lookback vs NFR-PR-01 (finding 6) | Bounded exception, UD-17 |
+
+**Where the corrections were applied:**
+- `docs/architecture/revised-design.md` §21 has the R2-1…R2-17 table, plus inline changes in §1, §2, §3, §4, §5, §6, §8, §9, §10, §12, §13, §14, §15, §18 and §20.
+- `docs/requirements-analysis.md` v1.3: NFR-PR-01 and UD-17.
+
+**Still unverified:** live Slack/GitHub behavior, deployed latency, and the exact parser option. Covered by E-1, E-3, E-6 and E-8 after approval.
+
+## Eng review round 3: verification of the round-2 corrections (2026-11-28)
+
+| | |
+|---|---|
+| Target (fixed) | `docs/architecture/revised-design.md` (option B; sha256 `2d1fb105d7f3496a…` at review start), focused on §21 R2-1…R2-17, checked against the rest of the document and `docs/requirements-analysis.md` v1.3 (sha256 `334ce9a887c0233c…`) |
+| Report file | This file, as the owner asked. Earlier content above is preserved unchanged. |
+| Write policy | Plan phase only. This review edits only this file. `revised-design.md` and RA change only after the owner approves that documentation edit. No code. |
+| Reviewer bias | Claude wrote PC and the synthesis; Codex wrote the round-2 findings. Codex agreeing with its own round-2 findings counts as one datum. |
+| Numbering | Question numbers D1… below are **round 3** numbers; they are unrelated to D1–D21 earlier in this file. Finding IDs are V-n; ledger IDs are V1…V8. |
+
+### Startup and scope record (round 3)
+
+- **Prerequisite offer:** reused the earlier answer D2 = B (skip /office-hours, line 33). Not re-asked.
+- **Cross-project learnings:** on (earlier D3 = A). **Prior learning applied:** planted-errors-must-pass-validators (confidence 8/10, from 2026-11-29). Checked that R2-1 and R2-15 still let 5a and 5b render: 5a's planted `likely_agreed` becomes an ordinary pending version, and the 5b pair never had signal C, so R2-15 doesn't change its score. No new issue.
+- **Complexity gate:** the target proposes 8 server modules (http, commands, queries, pipeline, rules, llm, sources, store) plus client, shared, config and fixtures, and 16 tables. The gate trips. It is resolved by exact prior answers: D5 = A (smaller arrangement, line 27) and round-2 Q1 = apply all (line 1307), which added `queries/`, `decision_version` and `source_observation`. No feature cuts are proposed.
+- **Scope record:** feature answers: D6 = A (line 26); structure: D5 = A + round-2 Q1; accepted scope: the RA Must scope as delivered in `revised-design.md` §2; pending remedies: V1–V7 (questions D1–D7), V8 later.
+- **Scope Challenge result:** scope accepted as-is → MODE = FULL_REVIEW.
+
+### Scope Challenge (round 3)
+
+- **What already exists:** no code (`git log`: "your current branch 'main' does not have any commits yet"). Interfaces the corrections depend on were checked:
+  - **swagger-parser (live probe, scratchpad only):** `@apidevtools/swagger-parser` 13.1.0 with `json-schema-ref-parser` 16.1.1. With `{resolve: {external: false}}`, `parse`, `dereference`, `validate` and `bundle` all **succeed** and leave `{"$ref":"./secrets.yaml#/X"}` and an `https://` ref in place, with zero file or network reads of those refs. With default options, `dereference` tried to read `secrets.yaml` from the process working directory. Probe script sha256 `6e93fb55a9fb1a76…`. The option name is now verified; the "incomplete evidence" outcome is **not** produced by the parser (see V-20).
+  - **GitHub `base.sha` (web search, community source only):** a GitHub community thread reports that a PR's `base.sha` is the base commit recorded when the PR was created or last updated, not the fork point and not the live base tip. GitHub's reference docs found don't define it. Medium confidence (see V-8).
+  - **Compare-and-swap on SQLite [Layer 1]:** one process, one better-sqlite3 connection and synchronous transactions make "check the current observation, then write" atomic without any extra lock.
+- **Minimum change:** every finding below is a correction to the document. None adds a feature or a module.
+- **TODOS cross-reference:** `TODOS.md` has one item (design consultation after the demo). It neither blocks nor overlaps this review.
+- **Distribution:** documentation only; no new artifact.
+- **Findings:** No issues found at scope level.
+
+**Reality rows:**
+- REALITY: premise-table finding 7 premises, unverified=2: (1) merge-base after a normal merge gives an empty diff: TRUE for local git (line 1300); (2) the parser resolves external refs by default: TRUE (probe); (3) `resolve.external: false` is the option name: TRUE (probe; previously unverified); (4) 17 findings = 1 P0 + 13 P1 + 3 P2: TRUE (`revised-design.md:796-814`); (5) 16 tables: TRUE (`:138-155`); (6) GitHub keeps a usable pre-merge `base.sha` after merge: UNVERIFIED (round-2 repro was local git only); (7) "Critical gaps: none remain" (`revised-design.md:347`): UNVERIFIED, contradicted by V-1 `docs/architecture/revised-design.md:347`
+- REALITY: already-done pass no commits on main, nothing landed (`git log`: no commits) `docs/architecture/plan-review-2026-11-28.md:5`
+- REALITY: surface-check finding `resolve.external` verified by probe; GitHub `base.sha` semantics only community-sourced (V-8) `docs/architecture/revised-design.md:233`
+- REALITY: binding-decisions finding V1 option C's recommendation partly reopens round-2 Q3 (Undo/Reopen while evidence is unavailable) and V6's recommendation re-reads Q1's "saved continuation" wording; both are flagged in their questions `docs/architecture/plan-review-2026-11-28.md:1309`
+- REALITY: numbers pass 118 requirement IDs traced [measured: comm of §20 rows vs RA IDs, 118 = 118, no difference]; finding counts [measured: §21 table]; lookback 30 days [owner decision UD-17]; polling 400 ms and concurrency 4/6/3 [estimated] `docs/architecture/revised-design.md:177`
+- REALITY: deferred-asks pass no linked issue `docs/architecture/revised-design.md:782`
+- REALITY: pr-count pass documentation-only review; no PR planned; any GitHub publishing needs owner approval (CON-05) `docs/architecture/revised-design.md:59`
+
+### Round 3, Section 1: Architecture
+
+**Design-twice (new module `queries/`, R2-4).**
+- **Shape 1 (chosen in round 2):** a read-only `queries/` module that owns every projection (task context, cursor, decision versions, typed queue) and applies persona and epoch scoping (R2-11) in one place.
+- **Shape 2:** `store/` repositories exposed read-only to `http/` and `pipeline/` directly.
+- **Pick:** Shape 1. It hides scoping and projection joins behind one surface. Shape 2 would repeat the persona/epoch filter in every caller (red flag 2, information leakage).
+- **Red flags on the chosen shape:** (8) hand-synced lists: the named-command allowlist vs. the commands the pipeline needs (V-13), the dependency rule vs. the module table (V-12), the error-code list (V-16), the §20 component legend (V-24). (5) one column with three meanings: `component.version` (V-2). Flags 1, 3, 4, 6 and 7: none found.
+
+**Findings, most severe first:**
+
+1. **V-1** [CRITICAL] (confidence: 7/10) `revised-design.md:310` — "Otherwise the result is discarded and the item is marked for re-analysis on the next run." With `:340` "Discarded, never shown | Re-analyzed on the next run", `:206` "automatic + fully covered + Ready ─► last_catchup_at = window_start = run start" and `:147` (no rule for an identical fingerprint). Nothing in §4 stores the re-analysis mark, and stage 2's candidate set (`:183-184`) doesn't include discarded items. If two personas run at once (a required test, `:519`) and a re-fetch with the same content installs a new observation number, the earlier run's cards are discarded. If that run still ends Ready, the cursor moves past the PR and that persona never gets the review item: a silent omission (NFR-RL-01). → V1 (D1 option A)
+2. **V-2** [CRITICAL] (8/10) `revised-design.md:140` — "Any edit bumps `version` (part of the fact key) … verification counts only while `verified_version = version`". With `:136` "every mutable row carries `version`" and `:243` (the fact key includes `mappingVersion`). Verifying a mapping is a mutation (FR-DM-06 records the verifier), so it bumps `version`, changes every fact key for that component, marks its assessments Outdated and re-queues every persona's resolved reviews. The compare-and-swap at `:310` also discards any run in flight. → V1 (D1 option B)
+3. **V-3** [CRITICAL] (8/10) `revised-design.md:145` "A new version is created only when the proposition, status or evidence set materially changes" vs `:324` "A changed Slack message cited by a decision creates a new decision version and re-queues the **decision**", and the approved C5 (line 480: a mismatch shows "Changed since analysis" and returns to Needs review). Two approved texts conflict: either a typo edit un-confirms S-1's decision, or the immutable version's stored digests never match again. → V3 (D3)
+4. **V-4** [CRITICAL] (7/10) `revised-design.md:26` "it becomes a new pending version, shown as "Changed since confirmed: needs review". The earlier verifier is never shown on it" vs `requirements-analysis.md:294` SM-1 "Confirmed, flagged "Possibly changed"". §13.3 (`:479`) has no state for it, and the Catch-up discussion row (`:411`) and the link headline (PC `proposal-claude.md:322`) don't say which version drives them. Each lane could pick a different version: the P0 risk again. → V4 (D4)
+5. **V-5** [INFORMATIONAL] (7/10) `revised-design.md:146` `pr_link` "UNIQUE(decision_id, pr_number)" with one `decision_version_id`, and `:307` "AI upserts touch only `ai_*` columns, and only rows still in `suggested` state". R2-14's re-judgment of a new version (`:202`) can't be stored on a confirmed or rejected pair, so a rejection made on version A silently applies to a materially different B (INV-29 says "a materially different reading never inherits them"). → V5 (D5)
+6. **V-6** [INFORMATIONAL] (8/10) `revised-design.md:190-192` "the window is split into fixed slices with a saved continuation". The schema (`:138-155`) has no place for it, no allowed command writes it (`:94`), scans have no per-task row, and the resumed run's cursor target is undefined (`:206` "run start" vs `:179` "a fixed upper bound"). Also `:188` "(budgeted per run)" has no rule for an exhausted budget; the coverage line "plus known decision threads" (`:212-213`) would then be false. → V6 (D6)
+7. **V-7** [INFORMATIONAL] (7/10) `revised-design.md:323` "only Retry evidence and Remind later are enabled". Link and decision-status items (`:164-165`) have no Remind later (`requirements-analysis.md:168` FR-RV-04), so the rule for Confirm link, Reject and Set status is undefined. Read literally, it also blocks Undo and Reopen, which `requirements-analysis.md:169` FR-RV-05 requires. → V1 (D1 option C)
+8. **V-8** [INFORMATIONAL] (5/10) `revised-design.md:233` "Diff the configured contract file for the mapped operation at `base.sha` vs `head.sha`". Medium confidence, verify this is actually an issue: if `base.sha` is newer than the fork point (community report), a two-dot diff shows the base branch's own contract edits reversed, and only the patch cross-check (`:235`) removes them. merge-base(recorded `base.sha`, `head.sha`) is the base GitHub's PR patch uses and matches RA FR-IE-10's "(merge base → head)" (`requirements-analysis.md:141`). → V1 (D1 option D)
+9. **V-9** [INFORMATIONAL] (9/10) `revised-design.md:245` "Signal C … never changes the shared score or rationale" vs `requirements-analysis.md:571` S-1 "The link has High confidence, from three signals: the explicit reference, endpoint overlap and the field citation" and `:217` NFR-TR-04 (lists "cited field use"). A requirement changed without a UD (AGENTS.md: "Do not silently modify or invent requirements"). → V7 (D7)
+10. **V-10** [INFORMATIONAL] (7/10) `revised-design.md:167` "Counts are per type plus a total" vs `requirements-analysis.md:171` FR-RV-07 "Show counts (Needs review, Remind later, Resolved)". → V2 (D2 option A)
+11. **V-11** [INFORMATIONAL] (6/10) `revised-design.md:223` the prefilter passes a thread only if "a candidate PR references it … or it mentions a mapped endpoint path, a changed identifier or the component name". On the follow-up catch-up the PR isn't a candidate (not updated since, `:183`), so a new thread saying only "go with display_name" is filtered out and R2-14 (`:202-204`) has nothing to judge. It works only for replies on already-known threads. → V2 (D2 option B)
+12. **V-12** [INFORMATIONAL] (9/10) `revised-design.md:92` "http     → commands, pipeline", but `:114` gives `queries/` "the typed review queue" and `:703` routes FR-RV-01 through "QUERIES … HTTP /review-queue". The lint rule would block every read route. **Factual correction:** add `http → queries (read-only)`.
+13. **V-13** [INFORMATIONAL] (8/10) `revised-design.md:94` "commands (named only: beginRun, submitSuggestions, finishRun)" omits observation installation, which must happen before analysis (`:179-180` "every fetched subject gets its source_observation id"; `:309` "Installation is itself compare-and-swap"). **Factual correction:** add `installObservation` to the allowlist (and the continuation writer if D6 = B).
+14. **V-14** [INFORMATIONAL] (9/10) `revised-design.md:69-85` the topology diagram has no `queries/` box. Stale after R2-4. **Factual correction:** add it, with the http and pipeline read arrows.
+15. **V-15** [INFORMATIONAL] (8/10) `revised-design.md:144` `decision` has `confirmed_version_id` and `human_status`. Only Confirmed binds to a version; Unresolved, Not a decision and Superseded (FR-DL-10) don't, against INV-29 (`:387`) "A human status and attribution refer to one immutable decision version". **Factual correction:** replace `confirmed_version_id` with `human_version_id` (the version any human status applies to).
+
+**Dispositions (Section 1):** V-1, V-2, V-7, V-8 accepted (D1, all four). V-10, V-11 accepted (D2, both). V-3 accepted as A (D3). V-4 accepted as A (D4). V-5 accepted as A (D5). V-6 accepted as A, in memory (D6); V-13's continuation writer is therefore not needed. V-9 accepted as A, UD-18 (D7). V-12, V-13 (`installObservation` only), V-14, V-15: factual corrections, no behavior change, applied with the documentation edit.
+
+### Round 3, Section 2: Code quality
+
+All findings are documentation accuracy issues in the round-2 text. Most severe first:
+
+16. **V-16** [INFORMATIONAL] (9/10) `revised-design.md:284` "The codes are PC's plus `RESET`." vs `:299` "the response is `409 CHANGED`". **Factual correction:** "PC's plus `RESET` and `CHANGED`".
+17. **V-17** [INFORMATIONAL] (8/10) `revised-design.md:178` "since = custom ?? catchup_state.window_start ?? persist(now − 14d)". `??` short-circuits, so a first-ever custom run never persists `window_start`, against `:23` "The first-run `window_start` is persisted, even when the first run is a custom range". **Factual correction:** `window_start = catchup_state.window_start ?? persist(now − 14d); since = custom ?? window_start`.
+18. **V-18** [INFORMATIONAL] (9/10) `revised-design.md:380` INV-22 "`last_catchup_at` advances only on Ready" was not amended for R2-7, and `:384` INV-26 "Confirm makes no source call" was not extended to Undo (`:325` "Confirm and Undo … still make zero source calls"). **Factual correction:** INV-22 "only on an automatic, fully covered Ready run, to the covered upper bound (V6)"; INV-26 "Confirm and Undo make no source call".
+19. **V-19** [INFORMATIONAL] (7/10) `revised-design.md:150` "`last_view_json` is written for every finished run" and `:208`. That includes superseded runs (`:221` "the newest run per persona × task supersedes older ones") and explain runs (`:218`), either of which would overwrite the latest view with a stale or one-card list. **Factual correction (follows the approved supersede rule):** only the newest catch-up run for persona × task writes `last_view_json` (compare-and-swap on `last_run_id`); an explain/retry run updates only its card's pinned assessment ID.
+20. **V-20** [INFORMATIONAL] (9/10, live probe) `revised-design.md:236` "An external or unsupported `$ref` makes the result "incomplete evidence"" and `:816` "the exact `swagger-parser` option name" unverified. The probe shows the option name is right and that the parser **silently leaves** external refs in place, so nothing produces that result unless the code looks for it. "Incomplete evidence" (`:339`) is also not in RA's vocabulary (`requirements-analysis.md:216` NFR-TR-03). **Factual correction:** after parsing, walk the document and treat any `$ref` not starting with `#/` as incomplete; show "Impact uncertain" with the reason "the contract references an external file"; drop "confirm the option name" from `:236` and `:816` (verified: swagger-parser 13.1.0).
+21. **V-21** [INFORMATIONAL] (7/10) `revised-design.md:307` "AI upserts touch only `ai_*` columns" is stale after R2-1: the AI inserts `decision_version` rows and moves `decision.current_version_id`. With undo-latest (`:313`), if the latest audit event on a decision is the system's new-version event, D10's "someone else's action is the latest" would make a person undo the AI's reading first. **Factual correction (D10 is about people's actions):** AI writes are `ai_*` columns, new `decision_version` rows and `current_version_id`; undo-latest considers human events only and never moves `current_version_id`.
+22. **V-22** [INFORMATIONAL] (7/10) `revised-design.md:391` INV-33 "No raw source content is written outside the TTL cache (incl. `fixtures/`…)" contradicts FR-EV-02 (`requirements-analysis.md:193`): fixtures are source data by definition. **Factual correction:** "No content read from a live source is written outside the TTL cache; `fixtures/` holds only hand-written scenario content".
+23. **V-23** [INFORMATIONAL] (6/10) `revised-design.md:153` and `:319` "stays charged at its reservation … until reconciled". No reconciliation step is defined anywhere. **Factual correction:** an ambiguous attempt counts against its own day's cap at its reserved cost; this release has no reconciliation step; the OpenAI project budget is the backstop.
+24. **V-24** [INFORMATIONAL] (8/10) Traceability and the §21 "Where" column: the §20 legend (`revised-design.md:636-645`) has no QUERIES code although FR-RV-01 (`:703`) uses it; FR-ID-02 (`:719`) omits R2-11's server-side lock; FR-DL-01 (`:690`) and NFR-RL-01 (`:757`) omit R2-6; FR-DM-07 (`:676`) omits R2-16; §21 "Where" omits §12 for R2-4 and §10 for R2-2 and R2-3. **Factual correction:** add them.
+25. **V-25** [INFORMATIONAL] (6/10) `revised-design.md:140` "'Path missing at head' (positive evidence) is kept distinct from 'could not inspect' (R2-16)". Neither §21 R2-16, §6 nor §14 says what "could not inspect" shows. **Factual correction (from FR-DM-07 and NFR-RL-01):** the mapping keeps its status and shows "Evidence unavailable"; only positive evidence marks it outdated. Add a golden test.
+26. **V-26** [INFORMATIONAL] (8/10) RA v1.3 wasn't amended for four round-2 changes: R2-1 vs SM-1 "Possibly changed" (`requirements-analysis.md:294`); R2-2 vs FR-IE-10 "(merge base → head)" (`:141`) and FR-SRC-01, which lists "head SHA" but no base SHA or base branch (`:179`); R2-16 vs SM-5, which has no edit transition (`:337`); R2-17 vs FR-EV-06 "evidence opens" (`:197`), S-5 "opens the evidence" (`:591`) and §13 "evidence opens (U)" (`:611`). → V8 (D8)
+27. **V-27** [INFORMATIONAL] (8/10) This file, line 30, still puts "record mode" in Increment 2, and line 1314 says RA v1.3 changed only NFR-PR-01 and UD-17. Both are superseded by R2-13 and this round. **Factual correction:** add a "superseded by round 3" note; don't rewrite history.
+
+Shared-code opportunities: none (no code; the corrections add no duplicate mechanisms). Diagrams: V-14 is the only stale diagram.
+
+**Dispositions (Section 2):** V-26 accepted (D8, all four: UD-19…UD-22). V-16 to V-25 and V-27: factual corrections, applied with the documentation edit.
+
+### Round 3, Section 3: Tests
+
+**Framework:** unknown. There is no code, and CLAUDE.md has no Testing section; §14's layers (unit, golden, API, architecture, Playwright, evals) are proposals. No framework is proposed here.
+
+**Coverage of round-2 and round-3 behavior against the tests §14 already proposes** (`[PLANNED]` = a §14 row covers it; `[GAP→ADD]` = required proof from an approved answer or correction, added below):
+
+```
+CODE PATHS (proposed)                                        USER FLOWS
+[+] commands: installObservation / submitSuggestions (R2-3)  [+] Two personas catch up on one PR at once
+  ├── [PLANNED ★★★] newer observation → discard  §14:519       └── [GAP→ADD] both end with the card (V1-A)
+  ├── [GAP→ADD] identical fingerprint → reuse (V1-A)         [+] Verify a mapping in Dependencies
+  └── [GAP→ADD] discarded result → Partial, cursor kept        └── [GAP→ADD] no queue flood (V1-B)
+[+] component.mapping_version (R2-16, V1-B)                  [+] Evidence unavailable on a link or decision
+  ├── [PLANNED ★★] material edit clears verification §14:541   └── [GAP→ADD] only Retry; Undo/Reopen allowed (V1-C)
+  ├── [GAP→ADD] verify/unverify → no fact-key change         [+] Edit a cited Slack message after Confirm
+  └── [GAP→ADD] could not inspect → status kept (V-25)         └── [GAP→ADD] flag, keep, re-confirm clears (V3)
+[+] commands: eligibility (R2-10, V1-C)                      [+] Late agreement in a new thread
+  ├── [PLANNED ★★] impact actions × 4 evidence states §14:526  └── [GAP→ADD] one link, no extra impact call (V2-B)
+  ├── [GAP→ADD] link + decision-status actions × 4 states
+  └── [GAP→ADD] Undo/Reopen direction rule
+[+] rules: contract diff (R2-2, R2-5, V1-D, V-20)
+  ├── [PLANNED ★★★] open/merge/squash/rebase/release §14:521
+  ├── [GAP→ADD] base.sha later than the fork point
+  ├── [PLANNED ★★★] external ref → zero reads §14:531
+  └── [GAP→ADD] external ref → "Impact uncertain" + reason (explicit walk)
+[+] decision versions (R2-1, V3, V4, V5, V-15, V-21)
+  ├── [PLANNED ★★★] confirm A, contradictory B §14:529
+  ├── [GAP→ADD] typo edit: Confirmed kept, flag, re-confirm clears
+  ├── [GAP→ADD] Unresolved / Not a decision bind to a version
+  ├── [GAP→ADD] chip, discussion row, link headline, queue agree
+  ├── [GAP→ADD] link decided on A re-queues on B (ai_* judgment)
+  └── [GAP→ADD] undo-latest ignores system version events
+[+] pipeline: Slack discovery (R2-6, V6)
+  ├── [PLANNED ★★★] unthreaded root, old thread, overflow §14:532
+  ├── [GAP→ADD] resumed retry: cursor at upper bound, no gap
+  ├── [GAP→ADD] restart between retries
+  └── [GAP→ADD] known-thread budget exhausted → Partial
+[+] catchup_state (R2-7, R2-8, V-17, V-19)
+  ├── [PLANNED ★★★] custom ranges §14:533 · overlapping tasks §14:534
+  ├── [GAP→ADD] first-ever custom run persists window_start
+  └── [GAP→ADD] superseded or explain run never overwrites the view
+[+] queries: typed queue (R2-9, V2-A)
+  ├── [PLANNED ★★] per-type counts §14:535
+  └── [GAP→ADD] per-state counts with per-type breakdown
+[+] prefilter + re-judge (R2-14, V2-B)
+  ├── [PLANNED ★★] reply on a known thread §14:539
+  └── [GAP→ADD] new thread naming only the field
+[+] llm spend (R2-12, V-23)
+  ├── [PLANNED ★★★] race, max output, retry, restart §14:537
+  └── [GAP→ADD] ambiguous attempt counts for its own day
+[+] lint graph (R2-4, V-12, V-13)
+  ├── [PLANNED ★★] acyclic graph §14:530
+  └── [GAP→ADD] http→queries allowed; http→store and pipeline→store denied
+[+] golden S-1 (V7 / UD-18) [GAP→ADD] expected link signals E + O; C on the card
+
+LLM integration: no prompt or schema change in round 3. judge_link eval unchanged (Increment 2) [→EVAL].
+
+COVERAGE: 13/40 paths have a planned test (33%) | Code paths: 13/35 (37%) | User flows: 0/5 (0%)
+QUALITY: ★★★:8 ★★:5 | GAPS: 27, all closed by the required proof below (0 E2E needed; golden covers the flows)
+```
+
+**Required proof added to §14** (from approved answers and corrections; no new policy, no extra question):
+
+| Behavior | Test | Value |
+|---|---|---|
+| Two personas on one PR both end with the card; a discarded result ends Partial and keeps the cursor | golden barrier (extend §14:519) | protects=V1-A; fails_when=identical fetch gets a new observation_no or the run ends Ready; why_new=§14:519 checks facts, not run status; seam=none; no_claim=real timing (barriers) |
+| Verifying or unverifying a mapping re-queues nothing and doesn't discard an in-flight run; a material edit still does | golden (extend §14:541) | protects=V1-B; fails_when=fact key reads the row version; why_new=§14:541 covers edits only; seam=none; no_claim=none beyond protects |
+| Every action on every item type × available/changed/unavailable/expired evidence, incl. Undo and Reopen; API and UI identical | table-driven component + API (extend §14:526) | protects=V1-C; fails_when=a link or decision resolves without evidence, or Undo is blocked; why_new=§14:526 covers impacts only; seam=none; no_claim=none beyond protects |
+| A base-branch contract edit after the fork is never attributed to the PR, with base.sha later than the fork point | unit + Git fixture repo (extend §14:521) | protects=V1-D; fails_when=two-dot diff returns; why_new=§14:521 doesn't set base.sha past the fork; seam=none; no_claim=GitHub's real post-merge base.sha (E-8) |
+| An external `$ref` shows "Impact uncertain" with its reason and zero reads | unit with instrumented resolvers (extend §14:531) | protects=V-20; fails_when=the explicit walk is removed; why_new=§14:531 checks reads, not the label; seam=none; no_claim=none beyond protects |
+| Typo edit on S-1: Confirmed and verifier kept, "Changed since analysis" shown, cleared only by re-confirm; material edit → pending version | golden | protects=V3; fails_when=edits create versions or carry confirmations; why_new=no row covers edits on decisions; seam=none; no_claim=LLM materiality accuracy (fixture outputs) |
+| Confirmed A + pending B: chip, Catch-up discussion row, link headline and queue item agree | golden | protects=V4; fails_when=a screen reads current instead of human version; why_new=§14:529 checks data, not every surface; seam=none; no_claim=visual layout |
+| Link rejected on A re-queues on B with B's judgment; history still shows the rejection | golden | protects=V5; fails_when=AI writes over human link state or never re-queues; why_new=none covers links across versions; seam=none; no_claim=judge_link quality (fixture) |
+| Unresolved and Not a decision bind to a version; undo-latest skips system version events | golden | protects=V-15, V-21; fails_when=human status loses its version or undo targets an AI event; why_new=§14:529 covers Confirm only; seam=none; no_claim=none beyond protects |
+| Overflowing history, Retry twice, restart between: full coverage, cursor at the last upper bound; exhausted known-thread budget → Partial | golden (extend §14:532) | protects=V6; fails_when=cursor uses run start or budget overrun ends Ready; why_new=§14:532 has one run only; seam=none; no_claim=Slack rate limits (fixture) |
+| First-ever custom run persists window_start; a superseded run and an explain run never overwrite last_view_json | golden (extend §14:533, §14:534) | protects=V-17, V-19; fails_when=`??` order or writer rule regresses; why_new=current rows don't run these orders; seam=none; no_claim=none beyond protects |
+| Per-state queue counts with per-type breakdown, two personas | golden + API (extend §14:535) | protects=V2-A; fails_when=counts revert to per-type only; why_new=§14:535 asserts per-type counts; seam=none; no_claim=none beyond protects |
+| Tuesday's new thread naming only display_name → exactly one link suggestion, no extra impact call | golden (extend §14:539) | protects=V2-B; fails_when=prefilter ignores known PRs; why_new=§14:539 uses a reply on a known thread; seam=none; no_claim=LLM extraction accuracy (fixture) |
+| An ambiguous attempt counts for its own day only | unit (extend §14:537) | protects=V-23; fails_when=it never expires or vanishes on restart; why_new=§14:537 doesn't cross a day; seam=none; no_claim=OpenAI billing |
+| Lint: http→queries allowed; http→store and pipeline→store denied; `installObservation` is the only extra pipeline command | architecture (extend §14:530) | protects=V-12, V-13; fails_when=the allowlist drifts; why_new=§14:530 checks acyclicity only; seam=none; no_claim=none beyond protects |
+| "Could not inspect" leaves a mapping's status unchanged and shows "Evidence unavailable" | golden | protects=V-25; fails_when=a fetch failure marks the mapping outdated; why_new=no row; seam=none; no_claim=none beyond protects |
+| S-1's expected link signals are E + O, with C on the card | golden (update the S-1 expectation) | protects=V7/UD-18; fails_when=C re-enters the shared score; why_new=S-1 golden still expects C; seam=none; no_claim=none beyond protects |
+
+**Tests made obsolete:** none. Four §14 rows are extended rather than duplicated (§14:519, :526, :535, :541).
+**Regression rule:** no existing code, so no running behavior is at risk; the proposals change only planned behavior.
+**Test plan artifact:** `~/.gstack/projects/Final_Project/karthikeyank-unknown-eng-review-test-plan-20261128-234634.md` (local to the reviewer's machine).
+
+**Dispositions (Section 3):** 27 gaps found; all are required proof of approved answers or corrections, so all are accepted with them. No pending test decision.
+
+### Round 3, Section 4: Performance
+
+28. **V-28** [INFORMATIONAL] (confidence: 5/10) `revised-design.md:185` "history(oldest = since − lookback)". Medium confidence, verify this is actually an issue: with the default 14-day window, UD-17's 30-day lookback reads about 3× the history pages per whitelisted channel per run [estimated], against NFR-PF-01 (cold ≤ 20 s p90) and Slack rate limits. Scale unknown until E-3. **Disposition:** no change; E-3 (Increment 2) already measures cold latency end to end, and the TTL cache plus V6's slices bound repeat reads.
+29. **V-29** [INFORMATIONAL] (6/10) `revised-design.md:147` `source_observation` gets a row per install. Without fingerprint reuse that's one row per subject per fetch; V1-A's reuse limits growth to real content changes (tens of rows per study session [estimated]). **Disposition:** resolved by D1 (V1-A).
+30. **V-30** [INFORMATIONAL] (5/10) `revised-design.md:317` worst-case reservation per attempt. Medium confidence: with LLM concurrency 4 (`:326`), four in-flight worst-case reservations can refuse calls near the cap that actual spend would allow. Scale unknown (depends on `max_output_tokens`). **Disposition:** no change; keep `max_output_tokens` tight per task in `config/` and watch refusals in E-3.
+
+No queries in loops, unbounded queries or missing indexes were found in the round-2 text: every new table is keyed by its lookup columns (`source_observation` by subject, `decision_version` by decision).
+
+**Dispositions (Section 4):** V-28 and V-30 noted, no change (E-3 watches them). V-29 resolved by D1 (V1-A).
+
+### Round 3: Outside voice (Codex, completed)
+
+Provider: Codex `codex exec`, model gpt-6.2-astra (gstack catalog), read-only sandbox, 5-minute cap. Input: the round-3 findings and approved decisions (truncated at 30 KB; Codex was told to read the rest, `revised-design.md` and RA from the repo). Output validated: `OUTSIDE_STATUS: completed`. Codex also wrote the round-2 findings, so its agreement with them is one datum.
+
+```
+CODEX SAYS (plan review — outside voice):
+════════════════════════════════════════════════════════════
+1. High — A component edit can still publish stale evidence. R2-3 tracks only slack_thread and pr observations. Two runs can read the same PR and mapping but different component blobs at the default-branch head. Both pass the publication check, so the slower run can point the review back to the older citation. The blob in the fact key distinguishes the assessments but does not protect the current-review pointer. revised-design.md:147, :148, :240, :310; requirements-analysis.md:141.
+2. High — A scan can consume the only trigger for link judging. A scan creates decision version B but does "no link judging." A later catch-up can find both the PR and B unchanged, so neither qualifies for R2-14. V2 widens the thread filter but does not identify an unjudged decision-version/PR pair. The same omission affects pairs beyond the configured PR cap. Test scan-first ordering and a matching PR just beyond the cap. revised-design.md:183, :202–204, :215–216; plan-review-2026-11-28.md:1589; requirements-analysis.md:152.
+3. High — V6 can keep an automatic catch-up Partial forever. With 11 known threads and a budget of 10, rotating the first thread changes which ten get read, but every run still exhausts its budget. The bookmark also uses only persona and task, so a Friday-only custom run and a Monday-start automatic run share a key. Track completed work against one fixed window and run kind. Test eventual Ready with 11 threads and an intervening custom run. revised-design.md:179, :187–192, :206–207; plan-review-2026-11-28.md:1479, :1749; requirements-analysis.md:340.
+4. High — Re-confirmation can attest to an edit the verifier never saw. The status request carries versionId, row version and epoch. V3 allows a cited-message edit to leave the decision version unchanged, then saves "fresh fingerprints" on re-confirmation. If a second edit is observed after the verifier reads the first, the command has no specified comparison to the evidence actually displayed. Require that comparison before attaching the verifier. revised-design.md:145, :299, :325; plan-review-2026-11-28.md:1630; requirements-analysis.md:275.
+5. High — Three approved rules disagree on what a typo does. V3's proof says the flag "clears only after re-confirm." UD-19 says "until re-read or re-confirmed." Following V3 also creates a fresh version, which triggers V5's rule to reopen every decided link when the current version advances, even though the proposition is unchanged. Specify who clears the flag and whether a fingerprint-only version invalidates a link. Separately, V5's material-change requeue needs an SM-2 amendment: SM-2 still suppresses a rejected link "unless the PR changes." plan-review-2026-11-28.md:1638, :1715, :1837; revised-design.md:145–146; requirements-analysis.md:304.
+6. High — The post-merge diff can be empty despite positive PR evidence. If the returned base already contains the PR head, V1-D computes merge-base = head. Both commits are retrievable and the PR patch can show a removal, yet the contract comparison is empty. The fallback covers missing evidence, not disagreement between two available sources. Require that case to produce uncertainty, and run the live E-8 check before freezing the GitHub adapter contract. revised-design.md:234–235, :601–604, :625; plan-review-2026-11-28.md:1473, :1550.
+7. High — Task membership can change without invalidating an in-flight run. Removing a component from a task changes task_component. V1-B increments mapping_version only for paths, endpoints and response identifiers. A run admitted before unlinking can therefore publish the removed component's card and advance the task cursor. Test unlinking and adding a component between admission and publication. revised-design.md:143, :179–181, :206, :310; plan-review-2026-11-28.md:1546; requirements-analysis.md:107, :122.
+8. Medium — V-19 cannot identify which saved view an explanation retry should update. The retry accepts only {prNumber, componentId}, while saved views belong to (persona_id, task_id). Two tasks can share that pair, and a newer catch-up can replace either view before the retry finishes. "Updates only its card's pinned assessment ID" still permits changing the wrong view. Bind the retry to its originating task and displayed run, or keep it out of saved views. revised-design.md:143, :150, :291, :534; plan-review-2026-11-28.md:1391.
+9. Medium — The shared confidence rule assigns two scores to the same evidence. "High = E" and "Medium = … E with S = unrelated" both match an explicit PR reference contradicted by the semantic judgment. V7's S-1 test exercises only the agreeing case. Specify precedence and test the contradictory pair against FR-DL-06's explicit-reference rule. revised-design.md:245–248; requirements-analysis.md:153; plan-review-2026-11-28.md:1486.
+10. Medium — Idle PRs miss two promised invalidations. Candidate discovery revisits old PRs for component-blob or mapping changes. It has no trigger for a rules-version change, which must reopen reviews, or a prompt/model change, which must regenerate the explanation while preserving review state. Neither change updates the PR timestamp. Test both against a resolved PR outside the window. revised-design.md:183–184, :198, :243; requirements-analysis.md:141, :550.
+
+Recommendation: Return the plan for correction before architecture approval because the specified tests can pass while a stale citation becomes current, a required link is skipped, or an automatic catch-up never finishes.
+
+VERDICT: FINDINGS
+════════════════════════════════════════════════════════════
+```
+
+**Cross-model tension: each finding verified by Claude against the documents.**
+
+| # | Verdict | Evidence | Disposition |
+|---|---|---|---|
+| OV-1 | Confirmed (8/10) | `revised-design.md:147` "`subject_kind` (slack_thread, pr)"; citations read the component at head (`:240`) | **Correction (completes INV-27, "the exact source observation"):** add `subject_kind = component` (fingerprint = blob SHAs of the component's paths at default-branch head); review pointers compare-and-swap on it too |
+| OV-2 | Confirmed (8/10) | `:216` scan does "no link judging"; `:202-204` "new or materially changed decision versions" is undefined across runs | **Correction (completes R2-14):** the trigger is any (current decision version, known relevant PR) pair with no judgment on that version, whichever run created the version; pairs beyond the cap rotate, least recently judged first, and the card says "N more possible links not checked yet" |
+| OV-3 | Confirmed (9/10) | V6 accepted scope: "An exhausted known-thread budget makes the run Partial" | **Reopens V6** → V9 (D9) |
+| OV-4 | Confirmed (8/10) | `:299` status request has `versionId` only; V3 keeps the version on a non-material edit | **Correction (completes V3):** a status or re-confirm request carries the thread observation ID that was displayed; a different current observation returns `409 CHANGED` |
+| OV-5 | Confirmed (9/10) | V3 scope "clears only after re-confirm" vs V8/UD-19 "until re-read or re-confirmed"; V5 option text "when the decision's current version moves past it" vs D5's question "changes materially"; RA SM-2 `requirements-analysis.md:304` | **Corrections:** (a) UD-19 wording follows V3: the flag clears only on re-confirm, or a material re-read replaces it with "Changed since confirmed — needs review"; (b) V5 triggers only on a material new version; a re-confirm version (`material_change_from` empty) keeps link bindings current. (c) SM-2 still suppresses rejected links "unless the PR changes" → V11 (D11) |
+| OV-6 | Confirmed (8/10, local probe) | Probe `revpatch.cjs` (sha256 `57f5360d…`): after a normal merge, merge-base(main, head) = head; reverse-applying the PR's own hunks to the contract at head returned exactly the fork-point contract | **Reopens V1-D** → V10 (D10). Under either option: "the PR patch touches the contract file but the contract diff is empty" → "Impact uncertain" (completes `:338` "Nothing silently becomes 'no change'") |
+| OV-7 | Confirmed (7/10) | `:143` `task_component`; the run captures only the mapping version (`:179-180`) | **Correction (completes R2-3):** a run also captures a per-task `task_version` (bumped when task_component changes); card publication and the cursor compare-and-swap on it |
+| OV-8 | Confirmed (8/10) | `:291` retry takes `{prNumber, componentId}`; `last_view_json` is per (persona, task) | **Correction to V-19:** the retry carries `taskId` and `runId`; it updates that view only if `last_run_id` still equals `runId` |
+| OV-9 | Confirmed (9/10), pre-existing from PC `proposal-claude.md:316-317`, repeated by R2-15 `:246-247` | the two rules overlap for E with S = unrelated; FR-DL-06 `requirements-analysis.md:153` says explicit reference is "high confidence" | **Policy** → V12 (D12) |
+| OV-10 | Confirmed (7/10), pre-existing (OVC3) | `:183-184` re-checks idle PRs only on blob or mapping change; the fact key includes `rulesVersion` (`:243`) | **Correction (completes FR-IE-10):** stage 2 also re-checks stored assessments whose rules version, prompt version or model differ from current; only a rules-version change re-queues reviews |
+
+Codex's verdict, "return for correction before architecture approval", agrees with this review's: the corrections are documentation edits and need no new architecture.
+
+## Decision ledger (round 3)
+
+### V1: Four round-2 fixes with one clear remedy each (V-1, V-2, V-7, V-8), multiSelect
+Finding: V-1 (CRITICAL 7/10, `revised-design.md:310`), V-2 (CRITICAL 8/10, `:140`), V-7 (INFO 7/10, `:323`), V-8 (INFO 5/10, `:233`); reviewer Claude
+Plan baseline: round-2 corrections R2-3, R2-16, R2-10 and R2-2 as written, approved by round-2 Q1 (line 1307) and Q3 (line 1309)
+Runtime evidence: no code. V-8's premise is a community report only; V-1, V-2 and V-7 are read from the document.
+Comparison grid (each row independent; selected = adopt):
+| Choice | Current | If selected | If not selected |
+|---|---|---|---|
+| A: V-1 losing run | stale result discarded; run may still end Ready; no stored mark | identical fingerprint reuses the current observation; a run with any discarded result ends Partial with "Newer results arrived during this catch-up. [Refresh]"; the cursor doesn't move | current text |
+| B: V-2 mapping version | one `version` for concurrency, fact key and verification | `version` stays the concurrency token; new `mapping_version` bumps only on paths, endpoints or response identifiers; fact key and `verified_version` use it | current text |
+| C: V-7 unavailable evidence | "only Retry and Remind later" (impacts) | no item of any type can be resolved while unavailable; Undo/Reopen toward Needs review or Suggested stay enabled; Undo that would restore a resolved state waits; Remind later only for impacts | current text (Q3 literal) |
+| D: V-8 contract diff base | `base.sha` vs `head.sha` + patch cross-check | merge-base(recorded `base.sha`, `head.sha`) vs `head.sha` (GitHub compare) + the same patch cross-check; post-merge `base.sha` added to E-8 | current text |
+| V2–V7 | pending | pending | pending |
+Question D1:
+D1 — Which of these four round-2 fixes should the design adopt? (select any; unselected items keep the current text)
+Project/branch/task: main (no commits); round-3 check of revised-design.md §21, findings V-1, V-2, V-7, V-8.
+ELI10: Four round-2 corrections still leave a way for the app to quietly show the wrong thing or flood the queue. They're independent, so pick any. (A) When two people run a catch-up at the same moment, the slower run's cards are thrown away, and that catch-up can still count as complete, so its user never sees the change (revised-design.md:310, :206). (B) Verifying a mapping bumps the same version number the re-review rule watches, so every finished review for that component comes back (:140, :243). (C) "Only Retry and Remind later while evidence is unavailable" is written for impacts; links and decisions have no Remind later, and the literal rule also blocks Undo and Reopen, which FR-RV-05 requires (:323; requirements-analysis.md:169). (D) The contract diff compares base.sha to head.sha directly; if GitHub's base.sha is newer than the fork point, the base branch's own edits show up reversed and only the patch cross-check removes them (:233; medium confidence).
+Stakes if we pick wrong: a returning developer misses a breaking change, the queue floods after a routine verify, or a link gets resolved with no evidence.
+Recommendation: select all four because each closes a silent or noisy failure for under an hour of CC time; C partly reopens round-2 Q3 only to keep Undo and Reopen working.
+Note: options differ in kind (independent fixes), not coverage — no completeness score.
+Pros / cons:
+A) V-1 Losing run ends Partial (recommended)
+  ✅ A re-fetch with identical content reuses the current observation, so two runs on one PR stop discarding each other
+  ✅ A run with a discarded result ends Partial with a Refresh notice, and the cursor stays, so the change is covered next time
+  ❌ One more Partial cause and notice to test (human: ~3h / CC: ~30min)
+B) V-2 Separate mapping version (recommended)
+  ✅ Verify, unverify and the outdated flag stop changing the fact key, so reviews re-queue only on real mapping edits
+  ✅ verified_version compares against mapping_version, which only paths, endpoints and response identifiers bump
+  ❌ One more column and a rename across §4, §6 and the fact key (human: ~1h / CC: ~15min)
+C) V-7 Unavailable-evidence rule (recommended)
+  ✅ While evidence is unavailable, no impact, link or decision can be resolved; each disabled button gives the reason
+  ✅ Undo and Reopen that move an item back to Needs review or Suggested stay enabled, so FR-RV-05 holds
+  ❌ Undo that would restore a resolved state waits for evidence; partly reopens owner answer Q3 (human: ~3h / CC: ~30min)
+D) V-8 Three-dot contract diff (recommended)
+  ✅ Diffs the contract at merge-base(recorded base.sha, head.sha), the same base GitHub's PR patch uses
+  ✅ Matches RA FR-IE-10's "merge base → head" wording, so RA needs only a clarification
+  ❌ One more GitHub compare call per PR revision; post-merge base.sha still needs E-8 (human: ~2h / CC: ~20min)
+Net: four independent fixes, about 1.5 hours of CC time in total, no new tables.
+Header: Fixes
+Options:
+A) V-1 Losing run Partial (recommended)
+Installing an observation whose fingerprint equals the current one reuses it. A run with any result discarded by compare-and-swap ends Partial with "Newer results arrived during this catch-up. [Refresh]", and the cursor doesn't move. Barrier test: two personas on the same PR both end with the card.
+B) V-2 Separate mapping version (recommended)
+component.version stays the optimistic-concurrency token. A new mapping_version bumps only when paths, endpoints or response identifiers change. The fact key, the run's captured mapping version and verified_version all use mapping_version. Test: verifying a mapping re-queues nothing.
+C) V-7 Unavailable-evidence rule (recommended)
+While evidence is unavailable: Confirm, Not relevant, Dismiss, Confirm link, Reject and Set status are disabled with the reason; Retry evidence is enabled; Remind later stays for impacts; Undo and Reopen that return an item to Needs review or Suggested stay enabled; Undo that would restore a resolved state waits for evidence.
+D) V-8 Three-dot contract diff (recommended)
+Diff the contract at merge-base(recorded base.sha, head.sha) against head.sha (GitHub compare base...head), keeping the patch cross-check. Add "post-merge base.sha" to E-8. Test: a base-branch contract edit after the fork is never attributed to the PR.
+
+State: approved
+Actual answer: A, B, C and D all selected (round-3 D1, answered 2026-11-28, batch 1)
+Accepted scope: V-1, V-2, V-7 and V-8 exactly as their option descriptions state. Partly reopens round-2 Q3: while evidence is unavailable, Undo and Reopen that return an item to Needs review or Suggested stay enabled; everything else in Q3 holds. Required proof: barrier test (two personas, same PR, both end with the card; a run with a discarded result ends Partial and keeps the cursor); verifying a mapping re-queues nothing and doesn't discard an in-flight run; eligibility table test per item type x evidence state (available, changed, unavailable, expired) for every action incl. Undo and Reopen, API and UI identical; Git fixture repo: a base-branch contract edit after the fork is never attributed to the PR, in open, merge, squash and rebase cases. E-8 gains post-merge base.sha.
+History: V1 option D superseded by V10 (round-3 D10 = A, batch 4) after Codex OV-6; options A-C unchanged.
+
+### V2: Two review-queue fixes (V-10, V-11), multiSelect
+Finding: V-10 (INFO 7/10, `revised-design.md:167`), V-11 (INFO 6/10, `:223`); reviewer Claude
+Plan baseline: R2-9 and R2-14 as written, approved by round-2 Q1 (line 1307); C6 prefilter approved by D15 (line 485)
+Runtime evidence: no code; read from the documents
+Comparison grid (each row independent; selected = adopt):
+| Choice | Current | If selected | If not selected |
+|---|---|---|---|
+| A: V-10 queue counts | per type plus a total | per state (Needs review, Remind later, Resolved) as FR-RV-07 requires, with a per-type breakdown; shared items count as Needs review while pending and Resolved once someone acts | current text, and FR-RV-07 needs an amendment |
+| B: V-11 prefilter inputs | candidate PRs of this window only | also the changed fields, PR numbers and DEC refs of the task's already-known relevant PRs (bounded by config) | current text; R2-14 documented as replies-on-known-threads only |
+| V1, V3–V7 | pending | pending | pending |
+Question D2:
+D2 — Which of these two review-queue fixes should the design adopt? (select any)
+Project/branch/task: main (no commits); round-3 check of revised-design.md §21, findings V-10 (R2-9) and V-11 (R2-14).
+ELI10: (A) The queue now counts items by type (impacts, links, decisions), but the requirement asks for counts by state: Needs review, Remind later, Resolved (requirements-analysis.md:171 vs revised-design.md:167). (B) R2-14 re-links a discussion that arrives after its PR, but the catch-up's thread filter only knows the fields changed by PRs updated in this window. The day after, that PR isn't in the window, so a new "ok, go with display_name" thread is filtered out before the AI reads it (:223, :183).
+Stakes if we pick wrong: the queue tabs don't match the requirement, or a late team agreement never gets linked to the PR it approved.
+Recommendation: select both because each restores an approved requirement or test for under 20 minutes of CC time.
+Note: options differ in kind (independent fixes), not coverage — no completeness score.
+Pros / cons:
+A) V-10 Counts by state (recommended)
+  ✅ Tabs show Needs review, Remind later and Resolved as FR-RV-07 requires, with a per-type breakdown inside
+  ✅ Shared items count as Needs review while pending and Resolved once someone acts; Remind later is impacts only
+  ❌ The count query joins three item types per state (human: ~1h / CC: ~15min)
+B) V-11 Filter uses known PRs (recommended)
+  ✅ The thread filter also matches the changed fields, PR numbers and DEC refs of the task's known relevant PRs
+  ✅ A late agreement posted as a new thread reaches extract_decisions, so R2-14's own test can pass
+  ❌ A few more threads reach the AI on follow-up catch-ups, still capped by config (human: ~2h / CC: ~20min)
+Net: two small fixes that line the queue and the late-link path up with RA.
+Header: Queue
+Options:
+A) V-10 Counts by state (recommended)
+Counts are per state (Needs review, Remind later, Resolved) as FR-RV-07 requires, each with a per-type breakdown. Shared link and decision items count as Needs review while pending and Resolved once anyone acts. Remind later applies to impacts only.
+B) V-11 Filter uses known PRs (recommended)
+In a catch-up, the thread prefilter also matches the changed identifiers, PR numbers and DEC-n references of the task's already-known relevant PRs (from stored assessments, bounded by config). Test: Tuesday's new thread naming only display_name produces exactly one link suggestion.
+
+State: approved
+Actual answer: A and B selected (round-3 D2, answered 2026-11-28, batch 1)
+Accepted scope: V-10 and V-11 exactly as their option descriptions state. Required proof: golden + API: per-state counts with per-type breakdown for one item of each type and two personas; golden: Tuesday's new thread naming only display_name yields exactly one link suggestion and no extra impact-model call.
+History: none
+
+### V3: What an edit to a cited Slack message does to a decision (V-3)
+Finding: V-3 (CRITICAL 8/10, `revised-design.md:145` vs `:324`); reviewer Claude
+Plan baseline: R2-1 and R2-10 as written (round-2 Q1, line 1307); C5 approved by D15 (line 485: "An edited message → Changed since analysis")
+Runtime evidence: no code; two approved texts conflict
+Comparison grid:
+| Choice | Current | A | B | C |
+|---|---|---|---|---|
+| V3 edited cited message | conflicting (R2-1 material only; R2-10 any edit) | flag "Changed since analysis" + shared queue; confirmation stays on its version; new version only on a material re-read or a human re-confirm | every digest change creates a new pending version | AI re-read decides; non-material → confirmation carried forward automatically |
+| C5 digest flag (approved D15) | approved | kept | replaced by versioning on decisions | kept for material only |
+| V1, V2, V4–V7 | pending | pending | pending | pending |
+Question D3:
+D3 — When someone edits a Slack message a decision cites, what should happen to the decision?
+Project/branch/task: main (no commits); round-3 check of revised-design.md §21, finding V-3 (R2-1 vs R2-10).
+ELI10: Two approved corrections disagree. R2-1 says a new decision version appears only when the conclusion materially changes (revised-design.md:145). R2-10 says any edit to a cited message creates a new version (:324). The earlier approved C5 says an edit shows "Changed since analysis" and goes back for review. If every edit makes a new version, fixing a typo un-confirms S-1's decision. If only material changes do, the old version's stored fingerprints never match again and the flag never clears.
+Stakes if we pick wrong: either confirmations vanish on typo fixes, or a human confirmation silently moves onto text nobody checked.
+Recommendation: A because it keeps R2-1 and C5 as approved and leaves the "this edit doesn't matter" call to a person.
+Completeness: A=9/10, B=6/10, C=5/10
+Pros / cons:
+A) Flag, keep, re-read (recommended)
+  ✅ Matches R2-1 and C5 as approved; R2-10's sentence becomes "a material change creates a new version"
+  ✅ A person, never the AI, decides that an edit didn't matter, so no confirmation moves silently
+  ❌ A typo edit on a confirmed decision needs one human re-confirm to clear the flag (human: ~2h / CC: ~20min)
+B) Every edit makes a version
+  ✅ Simplest rule: any fingerprint change creates a new pending version
+  ✅ No separate "Changed since analysis" state to track on decisions
+  ❌ A typo edit un-confirms the decision and drops its verifier, against R2-1 and C5
+C) AI decides materiality
+  ✅ No human click for trivial edits, so fewer queue items
+  ✅ The confirmation survives typo fixes automatically
+  ❌ The AI moves a human confirmation onto text the person never saw: the P0 risk R2-1 fixed
+Net: A costs one re-confirm per edit; B loses confirmations; C reintroduces the P0.
+Header: Edits
+Options:
+A) Flag, keep, re-read (recommended)
+An edit shows "Changed since analysis" on the decision and puts it in the shared queue. The confirmation stays on its version. The next scan or catch-up re-reads the thread: a material change creates a new pending version (R2-1); otherwise nothing changes until a person re-confirms, which saves a new version with fresh fingerprints.
+B) Every edit makes a version
+Any fingerprint change on a cited message creates a new pending decision version (R2-10 as written). The confirmation stays on the old version and the decision shows "Changed since confirmed: needs review".
+C) AI decides materiality
+An edit triggers a re-read. If the AI finds no material change, a new version is created and the human confirmation is carried forward to it automatically, with an audit row.
+
+State: approved
+Actual answer: A) Flag, keep, re-read (round-3 D3, answered 2026-11-28, batch 1)
+Accepted scope: An edit to a cited message shows "Changed since analysis" on the decision and queues it (shared). The confirmation stays on its version. A re-read creates a new pending version only on a material change; a human re-confirm saves a new version with fresh fingerprints. R2-10's sentence in §9 item 9 is reworded to "a material change creates a new decision version". Required proof: golden: a typo edit on S-1 keeps Confirmed + verifier, shows the flag, and clears only after re-confirm; a material edit creates a pending version.
+History: none
+
+### V4: How a decision with a confirmed version and a newer pending version is shown (V-4)
+Finding: V-4 (CRITICAL 7/10, `revised-design.md:26` vs `requirements-analysis.md:294`); reviewer Claude
+Plan baseline: R2-1 (round-2 Q1, line 1307): "shown as 'Changed since confirmed: needs review'. The earlier verifier is never shown on it"; RA SM-1: "Confirmed, flagged 'Possibly changed'" (Should)
+Runtime evidence: no code
+Comparison grid:
+| Choice | Current | A | B |
+|---|---|---|---|
+| V4 status chip, discussion row, link headline | unspecified per screen | confirmed version's status + verifier, plus warning chip "Changed since confirmed — needs review" and the new reading below; link headline treats the decision as confirmed but flagged | the new version shown as AI-inferred; "Previously confirmed by X" as history; link headline "Not a confirmed connection" |
+| RA SM-1 row | "Confirmed, flagged 'Possibly changed'" | kept; label renamed via UD-19 (asked in V8) | rewritten via a larger UD |
+| V3, V5 | pending | pending | pending |
+Question D4:
+D4 — When a confirmed decision gets a newer, different AI reading, what should every screen show?
+Project/branch/task: main (no commits); round-3 check of revised-design.md §21, finding V-4 (R2-1 display).
+ELI10: R2-1 keeps a person's confirmation on the exact version they checked and puts a newer, different AI reading beside it as pending. The design labels the new version "Changed since confirmed: needs review" (revised-design.md:26). RA's SM-1 says the decision stays "Confirmed, flagged 'Possibly changed'" (requirements-analysis.md:294). No screen says which version drives the status chip, the Catch-up discussion row or the link headline, so each build lane could choose differently.
+Stakes if we pick wrong: one screen shows "Confirmed" while another shows "AI-inferred" for the same decision, and users can't tell what was verified.
+Recommendation: A because it matches RA SM-1, keeps the verifier on the version they checked, and gives every screen one rule.
+Note: options differ in kind, not coverage — no completeness score.
+Pros / cons:
+A) Confirmed, flagged (recommended)
+  ✅ Matches RA SM-1 and keeps the verifier visible on the version they actually checked
+  ✅ One rule for the chip, the discussion row and the link headline; §13.3 gains one state row
+  ❌ The old conclusion stays the headline until someone acts on the new reading (human: ~2h / CC: ~20min)
+B) Newer reading first
+  ✅ Users see the newest AI reading first, with the old confirmation as history
+  ✅ Strictest against automation bias: nothing looks confirmed while a newer reading is open
+  ❌ Contradicts RA SM-1 (needs a larger amendment), and S-1's chip flips on any material re-read
+Net: A keeps verified facts on top and flags the change; B puts the unverified reading on top.
+Header: Display
+Options:
+A) Confirmed, flagged (recommended)
+Every screen shows the confirmed version's status with its verifier, plus a warning chip "Changed since confirmed — needs review" and the new AI reading below it. Link headlines say "Decision changed since confirmed: check this link". §13.3 gains this state; RA SM-1 keeps its row with the new label.
+B) Newer reading first
+Every screen shows the newest version as AI-inferred, with "Previously confirmed by <name>" as history. Link headlines fall back to "Not a confirmed connection" until someone confirms the new version.
+
+State: approved
+Actual answer: A) Confirmed, flagged (round-3 D4, answered 2026-11-28, batch 1)
+Accepted scope: Every screen shows the confirmed version's status with its verifier plus the warning chip "Changed since confirmed — needs review" and the new AI reading below; link headlines say "Decision changed since confirmed: check this link"; §13.3 gains the state. RA SM-1 keeps its row; its label change is asked in V8 (UD-19). Required proof: golden: the chip, Catch-up discussion row, link headline and queue item agree for a decision with confirmed A and pending B.
+History: none
+
+### V5: Links decided on an older decision version (V-5)
+Finding: V-5 (INFO 7/10, `revised-design.md:146`, `:307`); reviewer Claude
+Plan baseline: R2-1 (links bound to the confirmed version) and R2-14 (re-judge new versions), round-2 Q1 (line 1307)
+Runtime evidence: no code
+Comparison grid:
+| Choice | Current | A | B |
+|---|---|---|---|
+| V5 link on a newer decision version | human state kept; new judgment can't be stored; rejection carries over | human state stays bound to its version; link shows "Decision changed since this link was decided" and re-enters the shared queue; AI judgment for the new version stored in `ai_*` columns on the same row; Confirm/Reject rebinds | current text, documented |
+| V4 display | pending | pending | pending |
+Question D5:
+D5 — What should happen to a link that a person confirmed or rejected when the decision later changes materially?
+Project/branch/task: main (no commits); round-3 check of revised-design.md §21, finding V-5 (R2-1 with R2-14).
+ELI10: Links are stored once per decision-PR pair (revised-design.md:146). When the decision gets a materially new version, the AI's new judgment for that pair can't be saved if a person already confirmed or rejected it, because the AI only writes suggested rows (:307). So a rejection made on version A silently applies to a different version B, and a confirmed link can look final under a changed decision.
+Stakes if we pick wrong: a real link to the new decision is hidden by an old rejection, or a link looks verified for a decision nobody re-checked.
+Recommendation: A because a materially different reading shouldn't inherit human state (INV-29), and it needs no new table.
+Completeness: A=9/10, B=6/10
+Pros / cons:
+A) Flag and re-queue (recommended)
+  ✅ No human link state carries over to a materially different reading (INV-29)
+  ✅ Keeps one row per pair; the AI's new judgment goes in ai_* columns, never over human state
+  ❌ Three ai_* columns and one more queue reason to test (human: ~3h / CC: ~30min)
+B) Keep as written
+  ✅ No schema change and fewer queue items
+  ✅ The decision item in the queue still prompts a re-check
+  ❌ A rejection on A blocks a correct link to B until the PR head changes
+Net: A spends three columns to keep human link state honest across versions.
+Header: Links
+Options:
+A) Flag and re-queue (recommended)
+A confirmed or rejected link keeps its human state on its version. When the decision's current version moves past it, the link shows "Decision changed since this link was decided" and re-enters the shared queue. The AI's judgment for the new version is stored in ai_* columns on the same row; Confirm or Reject rebinds the link to the new version.
+B) Keep as written
+Links stay bound to their version with no flag and no re-queue. The doc states that the decision's own queue item is the only prompt, and a rejection lasts until the PR head changes.
+
+State: approved
+Actual answer: A) Flag and re-queue (round-3 D5, answered 2026-11-28, batch 2)
+Accepted scope: A confirmed or rejected link keeps its human state on its version. When the decision's current version moves past it, the link shows "Decision changed since this link was decided" and re-enters the shared queue (a Link item). The AI's judgment for the new version goes in ai_* columns on the same pr_link row (ai_decision_version_id, ai_confidence, ai_rationale); Confirm or Reject rebinds decision_version_id to the new version. Required proof: golden: reject on A, material B arrives, R2-14 re-judges: the link re-queues with B's judgment and the A rejection is still visible in history; confirm on A, B arrives: flagged, not final.
+History: none
+
+### V6: Where the Slack-history resume bookmark lives (V-6)
+Finding: V-6 (INFO 8/10, `revised-design.md:190-192`, `:188`, `:206`); reviewer Claude
+Plan baseline: R2-6 "saved continuation" (round-2 Q1, line 1307); UD-17 lookback (Q4)
+Runtime evidence: no code
+Comparison grid:
+| Choice | Current | A | B |
+|---|---|---|---|
+| V6 continuation storage | "saved", location undefined | in the run registry (memory), keyed by persona × task, scans by persona; lost on restart | `continuation_json` on `catchup_state` (app table) + a `scan_state` row; written by `finishRun` |
+| Cursor after a resumed run | undefined | advances only when slices cover window_start → the resumed run's upper bound; lands on that bound | same |
+| Known-thread budget exhausted | undefined | run ends Partial; least recently refreshed threads go first next time | same |
+| UD-17 lookback (Q4) | approved | unchanged | unchanged |
+Question D6:
+D6 — Where should the "resume where it stopped" bookmark for long Slack histories live?
+Project/branch/task: main (no commits); round-3 check of revised-design.md §21, finding V-6 (R2-6).
+ELI10: R2-6 reads a long Slack history in slices so Retry can continue where it stopped (revised-design.md:190-192). The schema has no place for that bookmark, no command may write it (:94), scans have no per-task row, and the doc doesn't say where the cursor lands after a resumed run (:206 says "run start", :179 says a fixed upper bound). Both options below also fix the cursor rule and say that running out of the known-thread budget makes the run Partial.
+Stakes if we pick wrong: a long history never finishes, or the cursor skips the gap between the first try and the retry.
+Recommendation: A because it is just as correct (the cursor doesn't move until coverage is complete) with no schema or reset change; only a restart costs time.
+Note: options differ in kind (where state lives), not coverage — no completeness score.
+Pros / cons:
+A) In memory (recommended)
+  ✅ No schema, command or reset change; the bookmark dies with the run registry
+  ✅ Same correctness as a saved bookmark, because the cursor waits for full coverage
+  ❌ After a restart, a very long history may need several Retries again (human: ~3h / CC: ~30min)
+B) Saved in the database
+  ✅ Survives restarts and redeploys
+  ✅ Matches R2-6's "saved" wording literally
+  ❌ One more column, one more table, and reset and supersede cases to test (human: ~6h / CC: ~1h)
+Net: same correctness either way; A trades restart speed for a smaller design.
+Header: Resume
+Options:
+A) In memory (recommended)
+The slice bookmark lives in the run registry, keyed by persona × task (scans: by persona). A restart loses it and Retry starts from the window start. The cursor advances only when slices cover window_start through the resumed run's upper bound, and lands on that bound. An exhausted known-thread budget makes the run Partial; least recently refreshed threads go first next time.
+B) Saved in the database
+continuation_json on catchup_state (app table, cleared by reset) and a scan_state row for scans, written by finishRun (added to the named commands). Same cursor and budget rules as A.
+
+State: approved
+Actual answer: A) In memory (round-3 D6, answered 2026-11-28, batch 2)
+Accepted scope: The slice bookmark lives in the run registry keyed by persona x task (scans: by persona); a restart loses it and Retry starts from the window start. The cursor advances only when slices cover window_start through the resumed run's upper bound and lands on that bound. An exhausted known-thread budget makes the run Partial; least recently refreshed threads go first next time. R2-6's "saved continuation" is reworded to "an in-memory continuation". No schema or named-command change. Required proof: golden: more history than one run can read, Retry twice: full coverage, cursor at the last run's upper bound, no gap; restart between retries: still correct; budget exhaustion: Partial with honest coverage line.
+History: Budget sentence and bookmark key superseded by V9 (round-3 D9 = A, batch 4) after Codex OV-3; in-memory storage and cursor rule unchanged.
+
+### V7: R2-15 vs RA S-1's expected link signals (V-9)
+Finding: V-9 (INFO 9/10, `revised-design.md:245` vs `requirements-analysis.md:571`, `:217`); reviewer Claude
+Plan baseline: R2-15 (round-2 Q1, line 1307); RA §12 S-1 and NFR-TR-04 as written
+Runtime evidence: no code
+Comparison grid:
+| Choice | Current | A | B |
+|---|---|---|---|
+| V7 shared link score | E, O, T, S only (R2-15) | kept | C restored to the shared score (R2-15 reverted) |
+| RA S-1 expected signals | "explicit reference, endpoint overlap and the field citation" | amended via UD-18: High from E (+O); citation shown on the task card | unchanged |
+| RA NFR-TR-04 | lists cited field use | note: cited field use is shown per task and doesn't change the shared score | unchanged |
+Question D7:
+D7 — R2-15 changed which signals count toward the team's shared link score. Amend the requirements, or undo R2-15?
+Project/branch/task: main (no commits); round-3 check of revised-design.md §21, finding V-9 (R2-15 vs RA).
+ELI10: R2-15 stops a per-component field citation from changing the team's shared link score, so opening a different task can't change the team's link (revised-design.md:245). But RA's reference scenario still expects S-1's link to be "High confidence, from three signals: the explicit reference, endpoint overlap and the field citation" (requirements-analysis.md:571), and NFR-TR-04 lists "cited field use" (:217). A requirement changed without a recorded user decision, which AGENTS.md forbids.
+Stakes if we pick wrong: the golden test for S-1 and the design disagree, or the shared link rationale goes back to depending on which task ran last.
+Recommendation: A because it keeps the correctness fix and S-1 still reaches High from the explicit reference alone.
+Note: options differ in kind, not coverage — no completeness score.
+Pros / cons:
+A) Amend RA (UD-18) (recommended)
+  ✅ Keeps R2-15's fix: the team's link rationale no longer depends on which task was opened
+  ✅ S-1 still reaches High (E alone is High), so the demo outcome doesn't change
+  ❌ One more UD and two RA edits to review (human: ~30min / CC: ~10min)
+B) Revert R2-15
+  ✅ RA stays exactly as written
+  ✅ All five signals show in one place on the link
+  ❌ The shared score and rationale change with whichever task ran last: the bug Codex found
+Net: A records the requirement change; B reopens a correctness bug to avoid it.
+Header: R2-15
+Options:
+A) Amend RA (UD-18) (recommended)
+New UD-18: S-1 expects High confidence from the explicit reference and endpoint overlap; the field citation shows on the task's card as corroboration. NFR-TR-04 notes that cited field use is shown per task and never changes the shared score.
+B) Revert R2-15
+Signal C goes back into the shared link score and rationale (PC §4.5 table). RA stays as written. The task-dependence Codex reported is accepted and documented.
+
+State: approved
+Actual answer: A) Amend RA (UD-18) (round-3 D7, answered 2026-11-28, batch 2)
+Accepted scope: New UD-18 in RA §11.4: S-1 expects High confidence from the explicit reference and endpoint overlap, with the field citation shown on the task's card as corroboration; NFR-TR-04 gains a note that cited field use is shown per task and never changes the shared score. R2-15 stays. Required proof: golden S-1 expected signals updated; R2-15's two-task golden stays.
+History: none
+
+### V8: Requirement amendments for four round-2 changes (V-26), multiSelect
+Finding: V-26 (INFO 8/10, `requirements-analysis.md:294`, `:141`, `:179`, `:337`, `:197`, `:591`, `:611`); reviewer Claude
+Plan baseline: RA v1.3 as written; R2-1, R2-2 (as refined by D1-D), R2-16 (as refined by D1-B) and R2-17 approved by round-2 Q1; display rule approved by D4 = A
+Runtime evidence: none needed (documents only)
+Comparison grid (each row independent; selected = amend RA):
+| Choice | Current RA text | If selected | If not selected |
+|---|---|---|---|
+| A: UD-19 SM-1 | "Confirmed \| A later message changes or reopens it (Should) \| System \| Confirmed, flagged 'Possibly changed'" | that row becomes Must and reads: a materially different re-read keeps Confirmed, flagged "Changed since confirmed — needs review", with the new reading as a pending version; an edit to a cited message flags "Changed since analysis" (D3) | design label and RA label differ; RA keeps "Possibly changed" as a Should |
+| B: UD-20 FR-IE-10 + FR-SRC-01 | "(merge base → head)"; reads "head SHA" | "(merge base of the PR's recorded base commit and its head → head)"; FR-SRC-01 also reads base SHA and base branch | RA reads ambiguously; FR-SRC-01 doesn't list fields the design reads |
+| C: UD-21 SM-5 | no edit transition | adds "Verified \| a path, endpoint or response identifier is edited \| Member \| Not verified"; "could not inspect" leaves the status unchanged | design clears verification on edit without an RA basis |
+| D: UD-22 FR-EV-06, §12 S-5, §13 | "evidence opens" | "full-evidence expansions ('expanded full evidence'); inline-excerpt use is recorded by think-aloud observation; detection is reported separately" | the study log's measure differs from RA's wording |
+| V1–V7 | approved | unchanged | unchanged |
+Question D8:
+D8 — Which requirement amendments should RA v1.4 record? (select any; unselected rows leave RA as written)
+Project/branch/task: main (no commits); round-3 check of RA v1.3 against revised-design.md §21, finding V-26.
+ELI10: RA is the source of truth, and AGENTS.md forbids changing requirements silently. Four round-2 changes did change behavior that RA still describes the old way. (A) RA's SM-1 says a changed confirmed decision is flagged "Possibly changed" and calls it a Should; the design (and your D4 answer) uses "Changed since confirmed — needs review" and needs it as a Must (requirements-analysis.md:294). (B) FR-IE-10 says "merge base → head" without saying whose merge base, and FR-SRC-01 doesn't list the base SHA the design reads (:141, :179). (C) SM-5 has no rule that editing a verified mapping clears verification (:337). (D) The study measure is still "evidence opens", but R2-17 measures "expanded full evidence" plus think-aloud (:197, :591, :611).
+Stakes if we pick wrong: tests written from RA and tests written from the design disagree, and the paper's measure doesn't match the requirement.
+Recommendation: select all four because each records a change you already approved, and none adds new behavior.
+Note: options differ in kind (independent amendments), not coverage — no completeness score.
+Pros / cons:
+A) UD-19 SM-1 changed decision (recommended)
+  ✅ RA and the design use one label, "Changed since confirmed — needs review", on every screen
+  ✅ Records that this integrity rule is a Must, as R2-1's P0 fix needs
+  ❌ Moves part of FR-DL-12 from Should to Must, which adds build scope today (human: ~15min / CC: ~5min)
+B) UD-20 Contract diff base (recommended)
+  ✅ FR-IE-10 names the exact base: the merge base of the PR's recorded base commit and head
+  ✅ FR-SRC-01 lists the base SHA and base branch the adapter must read
+  ❌ Two more RA edits to review (human: ~10min / CC: ~5min)
+C) UD-21 Mapping edit clears verify (recommended)
+  ✅ SM-5 gains the edit transition, so a verifier never vouches for a mapping they didn't see
+  ✅ States that "could not inspect" leaves the status alone; only positive evidence marks it outdated
+  ❌ One more SM row and test (human: ~10min / CC: ~5min)
+D) UD-22 Study evidence measure (recommended)
+  ✅ FR-EV-06, S-5 and the §13 risk table match what the log actually records
+  ✅ Keeps "didn't expand" from being read as "didn't check" in the paper
+  ❌ Changes the wording of a study measure the course write-up may quote (human: ~10min / CC: ~5min)
+Net: four bookkeeping amendments that bring RA in line with decisions already made.
+Header: RA v1.4
+Options:
+A) UD-19 SM-1 changed decision (recommended)
+SM-1's "A later message changes or reopens it" row becomes Must: a materially different re-read keeps Confirmed, flagged "Changed since confirmed — needs review", with the new reading as a pending version; an edited cited message flags "Changed since analysis" until re-read or re-confirmed. FR-DL-12 notes the Must part.
+B) UD-20 Contract diff base (recommended)
+FR-IE-10 reads "(merge base of the PR's recorded base commit and its head → head)". FR-SRC-01 also reads the PR's base SHA and base branch.
+C) UD-21 Mapping edit clears verify (recommended)
+SM-5 adds "Verified | a path, endpoint or response identifier is edited | Member | Not verified". "Could not inspect" leaves the status unchanged and shows "Evidence unavailable".
+D) UD-22 Study evidence measure (recommended)
+FR-EV-06 records "expanded full evidence" instead of "evidence opens"; inline-excerpt use is recorded by think-aloud observation, and detection is reported separately. §12 S-5 and the §13 risk table match.
+
+State: approved
+Actual answer: A, B, C and D all selected (round-3 D8, answered 2026-11-28, batch 3)
+Accepted scope: RA v1.4 records UD-19 (SM-1 row becomes Must with the "Changed since confirmed — needs review" label; edited cited message flags "Changed since analysis"; FR-DL-12 notes the Must part), UD-20 (FR-IE-10 base wording; FR-SRC-01 reads base SHA and base branch), UD-21 (SM-5 edit transition; "could not inspect" leaves the status unchanged) and UD-22 (FR-EV-06, §12 S-5 and the §13 risk table use "expanded full evidence" plus think-aloud; detection reported separately), exactly as the option descriptions state. UD-18 comes from V7. No new behavior beyond V1–V7.
+History: none
+
+### V9: Known-thread refresh budget and the resume key (OV-3, reopens V6)
+Finding: OV-3 (High per Codex; Claude 9/10, V6 accepted scope); reviewer Codex, verified by Claude
+Plan baseline: V6 approved (D6 = A): "An exhausted known-thread budget makes the run Partial; least recently refreshed threads go first next time"; bookmark keyed by persona × task
+Runtime evidence: no code. Reasoning: with 11 known threads and a budget of 10, every automatic run exhausts the budget, so it ends Partial and the cursor never moves.
+Comparison grid:
+| Choice | Current (V6) | A Apply | B Keep | C Investigate | D Defer |
+|---|---|---|---|---|---|
+| Budget exhausted | run ends Partial | run can still be Ready; refresh rotates by oldest thread observation; each refresh reads every reply since that thread's last observation; coverage line says "known decision threads refreshed: 10 of 11" | run ends Partial | unchanged until E-1/E-3 measure thread counts | unchanged, recorded unresolved |
+| Resume key | persona × task | persona × task × window kind × since × upper bound | persona × task | unchanged | unchanged |
+| Cursor rule (V6) | waits for full window coverage | unchanged | unchanged | unchanged | unchanged |
+| In-memory bookmark (V6) | approved | unchanged | unchanged | unchanged | unchanged |
+Question D9:
+D9 — Should running out of the known-thread refresh budget stop a catch-up from completing? (Codex finding 3; reopens your D6 answer)
+Project/branch/task: main (no commits); round-3 outside voice, finding OV-3 on V6 (R2-6).
+ELI10: Your D6 answer said a catch-up that runs out of its budget for re-reading known decision threads ends Partial. Codex showed that once a team has more known threads than the budget (say 11 with a budget of 10), every catch-up runs out, so every one ends Partial and the "since your last catch-up" point never moves. The fix: rotate which threads get refreshed (oldest first), read every reply since that thread was last read so nothing is skipped, show "10 of 11 refreshed" on the coverage line, and let the run still finish Ready. It also keys the resume bookmark by the exact window, so a custom-range run can't pick up an automatic run's bookmark.
+Stakes if we pick wrong: users see the same old changes forever because the window never advances, or a custom run resumes the wrong window.
+Recommendation: A because nothing is skipped (each thread reads all replies since its own last read) and the run can complete.
+Note: options differ in kind, not coverage — no completeness score.
+Pros / cons:
+A) Apply this change (recommended)
+  ✅ A run can end Ready even with more known threads than the budget, so the window advances
+  ✅ Nothing is skipped: each refreshed thread reads every reply since its own last observation
+  ❌ An unrefreshed thread's new reply shows up one or more catch-ups later (human: ~2h / CC: ~20min)
+B) Keep this row's current value
+  ✅ No change to the approved D6 text
+  ✅ Partial always means "something wasn't re-read this time"
+  ❌ Past the budget, every catch-up stays Partial and the window never moves
+C) Investigate before choosing
+  ✅ E-1 and E-3 would show how many known threads a real team has
+  ✅ Avoids changing a rule that may never be hit at study scale
+  ❌ Leaves a known livelock in the spec while lanes build against it
+D) Defer this proposed change only
+  ✅ Keeps today's review moving; the issue is recorded as unresolved
+  ✅ Other approved V6 rules stay as they are
+  ❌ The doc ships with the livelock; someone must reopen it before WP5
+Net: A trades a short delay on some old threads for a catch-up that always finishes.
+Header: Budget
+Options:
+A) Apply this change (recommended)
+An exhausted known-thread budget no longer makes the run Partial. Threads refresh oldest-observation first; each refresh reads every reply since that thread's last observation; the coverage line says "known decision threads refreshed: N of M". The in-memory bookmark is keyed by persona × task × window kind × since × upper bound. Test: 11 threads, budget 10, an intervening custom run: the automatic run ends Ready and every thread is read within two runs.
+B) Keep this row's current value
+Keep V6 as approved: an exhausted budget makes the run Partial, and the bookmark key stays persona × task. Document that a team above the budget never reaches Ready.
+C) Investigate before choosing
+Leave V6 unchanged and decide after E-1 and E-3 report the real number of known decision threads per channel. No other rule changes.
+D) Defer this proposed change only
+Leave V6 unchanged and list this as an unresolved decision in the report. No other rule changes.
+
+State: approved
+Actual answer: A) Apply this change (round-3 D9, answered 2026-11-28, batch 4)
+Accepted scope: An exhausted known-thread budget no longer makes the run Partial. Threads refresh oldest-observation first; each refresh reads every reply since that thread's last observation; the coverage line says "known decision threads refreshed: N of M". The in-memory bookmark is keyed by persona x task x window kind x since x upper bound. Supersedes V6's budget sentence and key; V6's in-memory storage and cursor rule stand. Required proof: golden: 11 threads, budget 10, an intervening custom run: the automatic run ends Ready and every thread is read within two runs.
+History: Reopened payload of V6 (D6 = A, batch 2). Reason: Codex OV-3 showed the approved budget rule never lets a team above the budget reach Ready.
+
+### V10: How the contract's base version is obtained (OV-6, reopens V1-D)
+Finding: OV-6 (High per Codex; Claude 8/10, local probe `revpatch.cjs` sha256 `57f5360d…`); reviewer Codex, verified by Claude
+Plan baseline: V1-D approved (D1): merge-base(recorded base.sha, head.sha) vs head.sha + patch cross-check; E-8 gains post-merge base.sha
+Runtime evidence: local Git fixture only. After a normal merge, merge-base(main, head) = head. Reverse-applying the PR's own hunks to the contract at head recovered exactly the fork-point contract, without main's later edit. GitHub's real `patch` field and post-merge `base.sha` are not probed (no repo; creating one needs owner approval, CON-05).
+Comparison grid:
+| Choice | Current (V1-D) | A Apply | B Keep | C Investigate | D Defer |
+|---|---|---|---|---|---|
+| Base contract source | contract at merge-base(recorded base.sha, head.sha) | reverse-apply the PR's own file patch to the contract at head.sha; base.sha not needed | V1-D | unchanged until E-8 runs on a real PR | unchanged, recorded unresolved |
+| Disagreement guard | none | patch touches the contract but diff empty → "Impact uncertain" | same guard | same guard | same guard |
+| Missing/truncated patch | "Impact uncertain" | "Impact uncertain" | "Impact uncertain" | same | same |
+| E-8 timing | during implementation | unchanged (no longer on the critical path) | moved before the GitHub port freezes | before choosing | unchanged |
+| UD-20 wording (V8) | "merge base of the PR's recorded base commit and its head → head" | "the PR's own patch (base side → head)" | unchanged | unchanged | unchanged |
+Question D10:
+D10 — Should the contract's "before" version come from the PR's own patch instead of GitHub's base commit? (Codex finding 6; reopens your D1-D answer)
+Project/branch/task: main (no commits); round-3 outside voice, finding OV-6 on V1-D (R2-2).
+ELI10: To see what a PR changed in the API contract, we need the contract before and after the PR. D1-D gets "before" from GitHub's recorded base commit, but nobody has checked what GitHub stores there after a merge; if it already contains the PR, the diff comes back empty and the breaking rename disappears. A simpler way skips that question: take the contract at the PR's head and undo the PR's own patch, which GitHub keeps for every PR. A local test showed this returns exactly the right "before" version, even after the base branch moved and the PR merged. Either way, "the patch touches the contract but the diff is empty" becomes "Impact uncertain".
+Stakes if we pick wrong: a merged breaking change shows as "no change" in the demo, or the GitHub adapter freezes around a field whose behavior nobody verified.
+Recommendation: A because it depends only on the head commit and the PR's own patch, which stay stable after merge, and the probe shows it is exact.
+Note: options differ in kind, not coverage — no completeness score.
+Pros / cons:
+A) Apply this change (recommended)
+  ✅ Depends only on head.sha and the PR's own patch, so merge type and base.sha semantics stop mattering
+  ✅ Local probe: reverse-applying the patch recovered exactly the fork-point contract after a merge
+  ❌ Needs a diff library (jsdiff 9 has reversePatch); a truncated patch on a huge contract gives "Impact uncertain" (human: ~3h / CC: ~30min)
+B) Keep this row's current value
+  ✅ Keeps the approved D1-D design and one compare call per PR revision
+  ✅ The disagreement guard still prevents a silent "no change"
+  ❌ Rests on GitHub's unverified post-merge base.sha; E-8 must run before the GitHub port freezes
+C) Investigate before choosing
+  ✅ E-8 on a real PR would settle base.sha behavior with live evidence
+  ✅ No design change until the evidence exists
+  ❌ Needs the demo-target repo (owner approval, CON-05) before WP1 can freeze
+D) Defer this proposed change only
+  ✅ Keeps today's review moving; the guard still applies
+  ✅ D1-D stays as approved
+  ❌ The adapter may be built on an unverified field and need rework
+Net: A removes the unverified dependency; B and C keep it and pay with an early live check.
+Header: Base
+Options:
+A) Apply this change (recommended)
+The contract's base version is the contract at head.sha with the PR's own file patch reverse-applied. base.sha is no longer used for the diff. A missing or truncated patch, or a patch that touches the contract while the diff is empty, gives "Impact uncertain". UD-20 reads "the PR's own patch (base side → head)". Test: Git fixture, normal/squash/rebase merges and a base-branch edit after the fork.
+B) Keep this row's current value
+Keep D1-D (merge-base of recorded base.sha and head.sha) plus the disagreement guard, and move E-8 (post-merge base.sha) before the GitHub port contract freezes, like E-1 for Slack.
+C) Investigate before choosing
+Keep D1-D plus the guard for now, and choose after E-8 runs on a real PR in the demo-target repo (needs owner approval to create it).
+D) Defer this proposed change only
+Keep D1-D plus the guard and list the base.sha question as unresolved in the report.
+
+State: approved
+Actual answer: A) Apply this change (round-3 D10, answered 2026-11-28, batch 4)
+Accepted scope: The contract's base version is the contract at head.sha with the PR's own file patch reverse-applied; base.sha is no longer used for the diff. A missing or truncated patch, or a patch that touches the contract while the diff is empty, gives "Impact uncertain". UD-20 (V8) reads "the PR's own patch (base side -> head)"; FR-SRC-01 still lists the base branch (for "Affects main"). The diff library is justified as one dependency (jsdiff, reversePatch/applyPatch). E-8 drops the post-merge base.sha check. Supersedes V1-D. Required proof: unit + Git fixture: normal, squash and rebase merges and a base-branch contract edit after the fork all give the PR's own change; truncated patch -> Impact uncertain.
+History: Reopened payload of V1 option D (D1, batch 1). Reason: Codex OV-6 plus the local probe (revpatch.cjs) showed merge-base can equal head after merge, and that the PR's own patch recovers the base exactly.
+
+### V11: SM-2 for rejected links when the decision changes (OV-5c)
+Finding: OV-5 part (c) (High per Codex; Claude 9/10, `requirements-analysis.md:304`); reviewer Codex, verified by Claude
+Plan baseline: V5 approved (D5 = A): a rejected link re-enters the shared queue when the decision changes materially; RA SM-2: "Rejected; not suggested again unless the PR changes"
+Runtime evidence: none needed (documents)
+Comparison grid:
+| Choice | Current | A Apply | B Keep | C Investigate | D Defer |
+|---|---|---|---|---|---|
+| RA SM-2 rejected row | "not suggested again unless the PR changes" | UD-23: "… unless the PR changes or the decision changes materially"; the rejection stays in history | unchanged; V5 narrows: rejected links stay suppressed until the PR changes, confirmed links still flag | unchanged | unchanged, recorded unresolved |
+| V5 confirmed-link flag | approved | unchanged | unchanged | unchanged | unchanged |
+Question D11:
+D11 — Should RA's link rules say a rejected link can come back when the decision itself changes? (Codex finding 5c)
+Project/branch/task: main (no commits); round-3 outside voice, finding OV-5c (V5 vs RA SM-2).
+ELI10: Your D5 answer brings a rejected link back for review when the decision changes materially, because the person rejected it for the old meaning. RA's SM-2 still says a rejected link is "not suggested again unless the PR changes" (requirements-analysis.md:304). RA wins on conflicts, so either RA records the change (UD-23) or D5 narrows to confirmed links only.
+Stakes if we pick wrong: the build follows RA and silently drops part of D5, or follows D5 and breaks a requirement test.
+Recommendation: A because it records a behavior you already approved; the rejection stays visible in history.
+Note: options differ in kind, not coverage — no completeness score.
+Pros / cons:
+A) Apply this change (recommended)
+  ✅ RA and D5 agree: a rejection made for an old meaning doesn't hide a link for the new one
+  ✅ The earlier rejection stays in history, so nobody loses the record
+  ❌ One more UD and one SM-2 edit (human: ~10min / CC: ~5min)
+B) Keep this row's current value
+  ✅ RA stays as written
+  ✅ Fewer items return to the queue after a decision changes
+  ❌ D5 narrows: a rejection on the old meaning blocks a correct link to the new one until the PR changes
+C) Investigate before choosing
+  ✅ Could check with the team how often decisions change after a rejection
+  ✅ No requirement edit until then
+  ❌ Leaves D5 and RA in conflict while lanes build
+D) Defer this proposed change only
+  ✅ Keeps today's review moving
+  ✅ Records the conflict as unresolved
+  ❌ Someone must settle it before WP4 builds SM-2
+Net: A writes down what D5 already decided.
+Header: SM-2
+Options:
+A) Apply this change (recommended)
+New UD-23: SM-2's Rejected row reads "not suggested again unless the PR changes or the decision changes materially"; the earlier rejection stays in review history.
+B) Keep this row's current value
+RA SM-2 stays as written. V5 narrows: rejected links stay suppressed until the PR head changes; confirmed links still get the "Decision changed since this link was decided" flag.
+C) Investigate before choosing
+RA and V5 stay as they are for now; decide after asking the team how decisions change after a rejection.
+D) Defer this proposed change only
+RA and V5 stay as they are; the conflict is listed as unresolved in the report.
+
+State: approved
+Actual answer: A) Apply this change (round-3 D11, answered 2026-11-28, batch 4)
+Accepted scope: New UD-23 in RA: SM-2's Rejected row reads "not suggested again unless the PR changes or the decision changes materially"; the earlier rejection stays in review history. Required proof: covered by V5's golden.
+History: none
+
+### V12: Explicit reference vs a disagreeing semantic judgment (OV-9)
+Finding: OV-9 (Medium per Codex; Claude 9/10, `revised-design.md:246-247`, pre-existing at `proposal-claude.md:316-317`); reviewer Codex, verified by Claude
+Plan baseline: R2-15 table (round-2 Q1): "High = E; or O + S + T" and "Medium = … or E with S = unrelated (flagged "signals disagree")"; RA FR-DL-06: explicit reference is "the strongest link signal: high confidence"
+Runtime evidence: none needed (documents); the two rules overlap for E with S = unrelated
+Comparison grid:
+| Choice | Current | A Apply | B Keep | C Investigate | D Defer |
+|---|---|---|---|---|---|
+| E with S = unrelated | ambiguous (High and Medium both match) | High, with the "signals disagree" flag shown (matches FR-DL-06) | Medium with the flag (specific rule wins) + UD-24 amends FR-DL-06 | unchanged until the judge_link eval | unchanged, recorded unresolved |
+| Other confidence rows | approved | unchanged | unchanged | unchanged | unchanged |
+Question D12:
+D12 — When a PR explicitly cites a decision but the AI judges them unrelated, what confidence should the link show? (Codex finding 9)
+Project/branch/task: main (no commits); round-3 outside voice, finding OV-9 (R2-15 confidence table vs FR-DL-06).
+ELI10: The link confidence table says an explicit reference (the PR names DEC-n or links the thread) is High, and also says an explicit reference plus an AI judgment of "unrelated" is Medium (revised-design.md:246-247). Both rules match the same link, so two lanes could compute different labels. RA says an explicit reference is "the strongest link signal: high confidence" (requirements-analysis.md:153).
+Stakes if we pick wrong: the same link shows High on one screen and Medium on another, or a requirement silently changes.
+Recommendation: A because it follows RA as written and still shows the "signals disagree" warning; a person confirms every link anyway.
+Note: options differ in kind, not coverage — no completeness score.
+Pros / cons:
+A) Apply this change (recommended)
+  ✅ Follows FR-DL-06 as written, so no requirement edit is needed
+  ✅ The "signals disagree" flag still warns the reviewer next to the High label
+  ❌ A mislabelled PR reference still shows High, so the warning has to do the work (human: ~15min / CC: ~5min)
+B) Keep this row's current value
+  ✅ A disagreement lowers the label, which may reduce automation bias
+  ✅ Keeps PC's original table intent
+  ❌ Needs UD-24 to amend FR-DL-06, and the overlap must be rewritten as an explicit precedence
+C) Investigate before choosing
+  ✅ The Increment 2 judge_link eval would show how often E and S disagree
+  ✅ No change until then
+  ❌ Leaves two lanes free to compute different labels in Increment 1
+D) Defer this proposed change only
+  ✅ Keeps today's review moving
+  ✅ Records the overlap as unresolved
+  ❌ The ambiguity reaches the build
+Net: A follows RA and keeps the warning; B lowers the label and needs a requirement change.
+Header: Confidence
+Options:
+A) Apply this change (recommended)
+E is always High. When S = unrelated, the link stays High and shows the "signals disagree" flag. The "E with S = unrelated" clause is removed from Medium. Test: an explicit reference with S = unrelated yields High + flag on every surface.
+B) Keep this row's current value
+The specific rule wins: E with S = unrelated is Medium with the flag. New UD-24 amends FR-DL-06 to say a disagreeing semantic judgment lowers an explicit reference to Medium.
+C) Investigate before choosing
+Leave the table as is and decide after the Increment 2 judge_link eval measures how often E and S disagree.
+D) Defer this proposed change only
+Leave the table as is and list the overlap as unresolved in the report.
+
+State: approved
+Actual answer: A) Apply this change (round-3 D12, answered 2026-11-28, batch 4)
+Accepted scope: E is always High. When S = unrelated, the link stays High and shows the "signals disagree" flag; the "E with S = unrelated" clause is removed from Medium in revised-design.md §6. No RA change. Required proof: unit + golden: an explicit reference with S = unrelated yields High + flag on every surface.
+History: none
+
+### TODO-R3: Apply the round-3 corrections to revised-design.md and RA v1.4
+Finding: all accepted round-3 items (V1–V12, factual corrections V-12…V-27, Codex corrections OV-1, 2, 4, 5a/b, 6 guard, 7, 8, 10); reviewer Claude
+Plan baseline: none (new follow-up). The documents still read as before this review.
+Runtime evidence: `revised-design.md` sha256 `2d1fb105d7f3496a…` and RA `334ce9a887c0233c…`, unchanged by this review
+- **What:** edit `revised-design.md` (§1, §3 diagram and dependency rule, §4 schema, §5, §6, §8, §9, §10, §12 invariants, §13.3, §14, §19, §20, §21 plus a new round-3 table) and RA (v1.4: UD-18…UD-23, SM-1, SM-2, SM-5, FR-IE-10, FR-SRC-01, FR-EV-06, NFR-TR-04, §12 S-1 and S-5, §13) exactly as the ledger's accepted scopes state.
+- **Why:** until then the design, RA and this record disagree, and parallel lanes would build from the old text.
+- **Pros:** one consistent source of truth before WP0 freezes contracts.
+- **Cons:** about 40 edits across two documents that need one careful re-read.
+- **Context:** every edit is listed above with file:line receipts; start from the ledger's accepted scopes, then the factual corrections V-12…V-27, then the Codex table.
+- **Depends on / blocked by:** nothing; it blocks WP0.
+Question D13:
+D13 — How should the round-3 corrections reach revised-design.md and the requirements? 
+Project/branch/task: main (no commits); round-3 follow-up TODO-R3.
+ELI10: You've approved 12 decisions and about 25 factual corrections, but they live only in this review record. revised-design.md and RA still say the old things, so anyone building from them would rebuild the bugs. This choice decides whether that edit is tracked for later, skipped, or made the next step.
+Stakes if we pick wrong: build lanes start from a design that contradicts its own review, or the edit is forgotten.
+Recommendation: C because WP0 freezes contracts from these documents, so the edit has to come first.
+Note: options differ in kind, not coverage — no completeness score.
+Pros / cons:
+A) Add to TODOS.md
+  ✅ A durable reminder that survives this session
+  ✅ You can review the record first and schedule the edit
+  ❌ The design stays inconsistent until someone picks the TODO up
+B) Skip — not valuable enough
+  ✅ No more document churn today
+  ✅ The review record still holds every decision
+  ❌ Builders read two contradicting sources; the bugs return
+C) Make it the next step (recommended)
+  ✅ The design and RA become one consistent source before WP0 freezes contracts
+  ✅ Every edit is already specified, so it's mechanical (human: ~3h / CC: ~30min)
+  ❌ About 40 edits to re-read before implementation starts
+Net: the edit is mechanical; the only question is whether it happens before building.
+Header: Apply edits
+Options:
+A) Add to TODOS.md
+Add TODO-R3 to TODOS.md with What/Why/Context/Depends-on as above. No document edit now.
+B) Skip — not valuable enough
+No TODO and no edit. The review record is the only place the round-3 decisions live.
+C) Make it the next step (recommended)
+Record the documentation edit as accepted scope and Implementation Task T1 (P1, blocks WP0). It happens only when you say to apply it; no code, commit or push.
+
+State: approved
+Actual answer: A) Add to TODOS.md (round-3 D13, answered 2026-11-28, batch 5)
+Accepted scope: TODO-R3 added to TODOS.md with What/Why/Pros/Cons/Context/Depends-on. No document edit to revised-design.md or RA in this review.
+History: none
+
+Approval readiness: PASS. Checked V1 (D1), V2 (D2), V3 (D3), V4 (D4), V5 (D5), V6 (D6; partly superseded by V9), V7 (D7), V8 (D8), V9 (D9), V10 (D10; supersedes V1-D), V11 (D11), V12 (D12), TODO-R3 (D13), all answered 2026-11-28 in round-3 batches 1–5. Factual corrections V-12…V-27 and the Codex corrections (OV-1, 2, 4, 5a/b, 6 guard, 7, 8, 10) change no approved behavior: each completes an approved contract (INV-27, R2-14, V3, V5, `:338`, R2-3, V-19, FR-IE-10).
+
+## Round 3 review outputs
+
+### NOT in scope
+- **Editing `revised-design.md` and RA.** The owner chose to track it (D13 = A, TODO-R3 in `TODOS.md`). Both documents are unchanged by this review.
+- **Live probes of Slack and GitHub.** E-1 and the GitHub checks need the sandbox workspace and the demo-target repo; creating the repo is GitHub publishing (CON-05). D10 removed the need for the post-merge `base.sha` check.
+- **Re-auditing sections round 2 didn't touch.** Only pre-existing issues that the R2 text repeated were handled (OV-9, OV-10).
+- **Implementation and tests.** Plan phase only; the tests are specified, not written.
+
+### What already exists
+- `docs/requirements-analysis.md` v1.3 (source of truth), `docs/architecture/revised-design.md` (target), the earlier review record above, and the earlier test plan `karthikeyank-unknown-eng-review-test-plan-20261128-210935.md`.
+- **Reuse:** `@apidevtools/swagger-parser` stays (option name now verified). **New dependency, justified:** `diff` (jsdiff 9.0.0, `reversePatch` + `applyPatch`) for D10's patch-derived base; a few lines of hand-written patch application would be riskier than a maintained library.
+- Probes lived only in the scratchpad (`probe.cjs` sha256 `6e93fb55…`, `revpatch.cjs` sha256 `57f5360d…`); nothing was added to the repo.
+
+### Diagrams (working plan after round 3)
+
+Publication with observations (R2-3 + V1-A, OV-1, OV-7):
+```
+fetch subject (thread | pr | component) ─► installObservation(subject, fingerprint)
+     same fingerprint as current? ── yes ─► reuse current observation_no
+                                   └─ no ──► CAS: new observation_no becomes current
+run analyzes (observation ids, mapping_version, task_version, epoch)
+     ▼
+submitSuggestions (one tx per card): all captured ids == current?
+     ├─ yes ─► write facts + review pointers + audit
+     └─ no ──► discard; run marked "had discards"
+finishRun: had discards ─► Partial + "Newer results arrived. [Refresh]" (cursor stays)
+           full window coverage + automatic + no discards ─► Ready, cursor = covered upper bound
+```
+
+Decision version, confirmation and links (R2-1 + V3, V4, V5, V11, OV-4, OV-5):
+```
+version A (AI) ──human confirm (sends displayed observation id; mismatch → 409 CHANGED)──► human_version_id = A
+cited message edited ─► "Changed since analysis" + shared queue (A stays confirmed)
+     ├─ re-read, not material ─► nothing new; flag clears only on human re-confirm (new non-material version A')
+     └─ re-read, material ─────► version B pending; screens show "Confirmed (A) · Changed since confirmed — needs review"
+links decided on A: on material B ─► "Decision changed since this link was decided" + Link queue item;
+                                     AI judgment for B in ai_* columns; Confirm/Reject rebinds to B
+                    on non-material A' ─► bindings stay current
+```
+
+Contract diff (R2-2 + V10, OV-6 guard):
+```
+contract@head.sha + PR file patch ─► reverse-apply ─► contract@base ─► diff (internal refs only; external $ref → "Impact uncertain")
+patch missing/truncated, or patch touches contract but diff empty ─► "Impact uncertain"
+```
+
+Files that need inline diagrams when built: `server/commands/submitSuggestions` (the CAS above), `server/rules/contractDiff` (patch-derived base), `server/commands/decisionStatus` (version binding).
+
+### Failure modes (new or corrected paths)
+
+| Path | Realistic failure | Handling in the working plan | Test | User sees |
+|---|---|---|---|---|
+| Concurrent runs on one PR | slower run's result discarded | Partial + Refresh notice; cursor stays (V1-A) | barrier golden | clear notice |
+| Mapping verify | queue floods | `mapping_version` (V1-B) | golden | nothing re-queued |
+| Evidence unavailable on a link | resolved without evidence | eligibility table (V1-C) | table-driven | disabled with reason |
+| Merged PR contract | empty diff | patch-derived base + disagreement guard (V10) | Git fixture | "Impact uncertain" at worst |
+| External `$ref` | change inside the external file missed | explicit walk → "Impact uncertain" (V-20) | instrumented unit | clear label |
+| Edited cited message | confirmation lost or moved | V3 + OV-4 | golden | flag, then re-confirm |
+| Long history / many known threads | never Ready | V6 + V9 | golden | coverage line "N of M" |
+| Scan then catch-up | link never judged | unjudged-pair trigger (OV-2) | golden | link suggestion |
+| Component edit mid-run | stale citation becomes current | component observations (OV-1) | barrier golden | current citation |
+| Task unlinked mid-run | removed component's card published | `task_version` CAS (OV-7) | golden | no stale card |
+
+**Critical gaps flagged:** 1 (V-1: silent, no handling, no test in the current `revised-design.md`). It is closed in the working plan by D1 (V1-A) and remains in `revised-design.md` until TODO-R3 is applied.
+
+### Worktree parallelization strategy
+
+| Step | Modules touched | Depends on |
+|---|---|---|
+| T1–T4, T6: design edits | `docs/architecture/` (revised-design.md) | — |
+| T5: RA v1.4 | `docs/` (requirements-analysis.md) | — |
+| T7: record notes | `docs/architecture/` (this file) | T1–T6 |
+
+Lane A: T1 → T2 → T3 → T4 → T6 (one file, sequential). Lane B: T5 (independent). Launch A + B; merge both; then T7. Conflict flag: T5's UD numbers (UD-18…UD-23) are cited by T1–T4; agree on them first (they are fixed in this ledger).
+
+## Implementation Tasks (round 3)
+Synthesized from this review's findings. Each task derives from a specific finding above. Run with Claude Code or Codex; checkbox as you ship. All are documentation edits (TODO-R3); no code. Effort assumes documentation work at ~5× human/CC.
+
+- [ ] **T1 (P1, human: ~1h / CC: ~10min)** — revised-design §4/§9 — Update the schema and concurrency rules
+  - Surfaced by: V-1, V-2, V-15, OV-1, OV-7 (D1-A, D1-B; Codex table)
+  - Files: `docs/architecture/revised-design.md` §4, §9
+  - Verify: re-read §4 rows `component`, `decision`, `source_observation`, `pr_link`, `task_component` against the ledger
+- [ ] **T2 (P1, human: ~1.5h / CC: ~15min)** — revised-design §5/§6 — Update the run, discovery, contract-diff and confidence rules
+  - Surfaced by: V-3, V-6, V-8, V-11, V-17, V-20, OV-2, OV-3, OV-6, OV-9, OV-10 (D3, D6, D9, D10, D2-B, D12)
+  - Files: `docs/architecture/revised-design.md` §5, §6, §19 (E-8)
+  - Verify: the §5 pseudo-code persists window_start first; §6 has the patch-derived base and no "E with S = unrelated" Medium row
+- [ ] **T3 (P1, human: ~1h / CC: ~10min)** — revised-design §8/§9/§13 — Update API, eligibility and display rules
+  - Surfaced by: V-4, V-5, V-7, V-10, V-16, V-19, OV-4, OV-5a/b, OV-8 (D4, D5, D1-C, D2-A)
+  - Files: `docs/architecture/revised-design.md` §4 queue table, §8, §9 item 9, §13.1, §13.3
+  - Verify: §13.3 has the "Changed since confirmed" and "Decision changed since this link was decided" states; error codes include CHANGED
+- [ ] **T4 (P1, human: ~1h / CC: ~10min)** — revised-design §3/§12/§20/§21 — Fix boundaries, invariants and traceability
+  - Surfaced by: V-12, V-13, V-14, V-18, V-21, V-22, V-23, V-24, V-25
+  - Files: `docs/architecture/revised-design.md` §3, §10, §12, §20, §21 (add a round-3 table)
+  - Verify: the 118-ID comm check still returns no difference; the §3 diagram shows `queries/`
+- [ ] **T5 (P1, human: ~45min / CC: ~10min)** — RA v1.4 — Record UD-18…UD-23
+  - Surfaced by: V-9, V-26, OV-5c (D7, D8, D11)
+  - Files: `docs/requirements-analysis.md` (§11.4, SM-1, SM-2, SM-5, FR-IE-10, FR-SRC-01, FR-EV-06, NFR-TR-04, §12 S-1/S-5, §13)
+  - Verify: each UD cites its round-3 D-number; header says v1.4
+- [ ] **T6 (P1, human: ~1h / CC: ~10min)** — revised-design §14 — Add the required-proof rows
+  - Surfaced by: Section 3 test review (27 gaps)
+  - Files: `docs/architecture/revised-design.md` §14
+  - Verify: each row of Section 3's "Required proof" table appears in §14
+- [ ] **T7 (P2, human: ~10min / CC: ~2min)** — review record — Add superseded notes
+  - Surfaced by: V-27
+  - Files: `docs/architecture/plan-review-2026-11-28.md` (lines 30 and 1314)
+  - Verify: both lines point to round 3
+
+### Unresolved decisions
+None in this review.
+
+### Completion summary
+- Step 0: Scope Challenge — scope accepted as-is
+- Reality rows: 7/7 applicable rows emitted (`PLAN_REALITY: phase=eng rows=7/7 missing=none unverified=2: verdict=complete`), 2 unverified premises
+- Architecture Review: 15 issues found
+- Code Quality Review: 12 issues found
+- Test Review: diagram produced, 27 gaps identified (all closed by required proof)
+- Performance Review: 3 issues found
+- NOT in scope: written
+- What already exists: written
+- TODOS.md updates: 1 item proposed to user (added, D13 = A)
+- Failure modes: 1 critical gap flagged (V-1; closed in the working plan by D1-A)
+- Unresolved decisions: 0 in this review
+- Outside voice: Codex (gpt-6.2-astra), completed, 10 findings, all verified; 6 corrections, 4 decisions (D9–D12)
+- Parallelization: 2 lanes, 2 parallel / 1 sequential
+- Lake Score: 0/2 (D3 and D5 were scored; the chosen options were 9/10)
+
+### Suppressed findings (appendix, confidence 3–4)
+- (4/10) `revised-design.md:297` R2-11 scopes runs to the session persona, so a second persona opening Decisions & links during someone else's scan sees no stage strip. Probably fine (the scan is short); check during WP6.
+- (4/10) `revised-design.md:312` Reset "aborts in-flight runs" needs a commands → pipeline signal that the dependency rule doesn't list. The epoch fence already keeps aborted runs from writing, so this only affects wasted work.
+
+## Design review round 3: the UI states added by eng round 3 (2026-11-29)
+
+| | |
+|---|---|
+| Target (fixed) | The UI states the round-3 eng review added to `docs/architecture/revised-design.md`: the confirmed-plus-changed decision (V4), "Changed since analysis" (V3), the link flag and Link queue item (V5), the "Newer results arrived" notice (V1-A), the known-thread coverage line (V9), evidence-unavailable rules for links and decision statuses (V1-C) and per-state queue counts (V2-A) |
+| Report file | This file. Plan phase: decisions are recorded here and applied to `revised-design.md` §13 with TODO-R3; no code. |
+| Numbering | Design questions D1… below are **design round 3** numbers. Issues are numbered 1…; options carry the issue number (1A, 1B). |
+
+**Startup:** gstack upgrade snoozed for 24h (D1 = Not now). Scope (D2): all 7 passes plus one mockup set for the Decisions & links detail. Outside design voices: skipped (D5 = B). Prior learning applied: designer-uses-openai-json-key (8/10, 2026-11-29): the brief avoided exact pixel sizes, and all three images passed the vision check.
+
+**Pre-review audit:** no `DESIGN.md` (the §13.2 tokens stand in; `/design-consultation` is a TODO). UI scope: Catch-up, Decisions & links, Review queue. Prior design review: one cycle (1/10 → 8/10, D1–D11). The approved mockups now disagree with the text in three places: `review-queue-A-2.png` shows Not relevant and Dismiss enabled while evidence is unavailable (against R2-10/Q3 and V1-C); `catchup-A.png` lists "field cited" in the shared link confidence (against UD-18) and shows the old coverage line (V9).
+
+**Step 0:** 4/10. Round 3 gave exact copy for each new state but not where it sits, which chip or token it uses, how states combine, or how keyboard and screen-reader users meet them. A 10 gives each new state a §13.3 row with region, StatusChip variant, interaction, aria behavior and combination rules, plus an updated mockup-override list.
+
+**Mockups (Step 0.5):** 3 images billed and saved (`variants`, 3/3, all passed `check`). The board's Submit didn't reach the server again (daemon log shows the board published, no submit), so the picks were taken in chat (D3, D4).
+
+| Screen/Section | Mockup Path | Direction | Notes |
+|---|---|---|---|
+| Decisions & links, confirmed decision with a changed reading | /Users/karthikeyank/.gstack/projects/Final_Project/designs/decisions-changed-reading-20261129/variant-B.png | Layout A, stacked: quoted messages (new ones tagged "New since confirmed") → Confirmed reading → amber notice → New AI reading · not verified → Set status for the new reading → Linked PRs with the "Decision changed" flag | Approved D3 = layout A, D4 = image 2. The image shows layouts B and C too; only its layout-A column is the reference. Text wins on sizes, the 60/40 split and borders (see Pass 5). |
+
+### Design round 3, Pass 1: Information architecture (5/10 → 8/10)
+
+Detail panel order (from the approved layout A; restates an approved choice):
+```
+Decisions & links  (ListDetail 60/40)
+┌ list ──────────────────────────────────────────┐┌ detail ──────────────────────────────┐
+│ Decision        │ Status                │ PRs  ││ 1 DEC-3 · title                       │
+│ DEC-3 Use       │ ✓ Confirmed · Alex,   │ #12 ⚠││ 2 Quoted messages (new: "New since    │
+│ display_name …  │   Nov 26              │      ││   confirmed")                         │
+│                 │ ⚠ Changed since       │      ││ 3 ✓ Confirmed reading · by Alex, Nov 26│
+│                 │   confirmed           │      ││ 4 ⚠ The thread changed after Alex …    │
+│                 │                       │      ││ 5 ? New AI reading · not verified      │
+│                 │                       │      ││ 6 Set status for the new reading (none)│
+│                 │                       │      ││ 7 Linked PRs: flag + Confirm/Reject    │
+└────────────────────────────────────────────────┘└───────────────────────────────────────┘
+```
+- **Issue 1, RESOLVED (D6 = 1A):** the Status cell shows one or two one-line chips: "✓ Confirmed · <name>, <date>" and, below it, an amber "⚠ Changed since confirmed" or "⚠ Changed since analysis". Design D11 now reads "one or two one-line chips".
+- **Issue 2, RESOLVED (D7 = 2A):** under the Review queue's state tabs (Needs review · Remind later · Resolved), a chip row "All N · Impacts N · Links N · Decisions N" gives counts for the selected tab and filters the list; default All; zero-count chips stay visible and disabled; the nav badge equals Needs review.
+- **Restated (no decision needed):** the Link queue item uses design D2's header, with "⚠ Decision changed since this link was decided" as its uncertainty label.
+- **Re-rate:** 8/10. Placement for every new element is decided; Catch-up notice placement is settled in Pass 2.
+
+### Design round 3, Pass 2: Interaction states (4/10 → 9/10)
+
+New and amended §13.3 rows (copy from the eng ledger is restated; D8–D10 are new):
+
+| Screen / feature | Loading | Empty | Error | Success | Partial |
+|---|---|---|---|---|---|
+| Catch-up run (amended) | — | — | — | Freshness line: "Updated <time> · Slack coverage: threads since <date> · known decision threads refreshed: N of M" (the "N of M" part only when N < M; V9) | **One banner (D8 = 3A):** "Some results may be incomplete:" then one line per reason ("Slack couldn't be reached." / "Newer results arrived during this catch-up."), then "Nothing is skipped: your next catch-up starts from <date>." and one [Refresh] |
+| Change card, explanation dropped | "Drafting explanation…" | — | — | — | **D9 = 4A:** rule facts stay; the line reads "Explanation not shown: newer data arrived. Refresh to update." The card never moves (D3). |
+| Decisions list row | — | — | — | Status: one or two one-line chips (D6 = 1A) | — |
+| Decision detail, changed reading | — | — | **409 CHANGED (D10 = 5A):** reload the detail, tag the new message, clear Set status (nothing selected), show the amber notice "This thread changed while you were reading. Your status wasn't saved. Review the new reading below." above Set status, and move focus to it | Layout A order above (V4) | Edited cited message (V3): amber "Changed since analysis" chip on the decision and beside the edited message; clears only when a person re-confirms |
+| Linked PR row and Link queue item | — | — | — | — | "Confirmed for the earlier reading" + "⚠ Decision changed since this link was decided"; Confirm link / Reject bind to the new reading (V5) |
+| Review queue (amended) | List skeleton | "Nothing needs review." | — | State tabs + type chips (D7 = 2A) | — |
+| Evidence unavailable, any item type (amended) | — | — | Confirm, Not relevant, Dismiss, Confirm link, Reject and Set status disabled with the reason "Evidence unavailable: retry first"; Retry evidence enabled; Remind later stays for impacts; Undo and Reopen back to Needs review stay enabled (V1-C) | — | — |
+
+- **Re-rate:** 9/10. One point held back until the accessibility treatment of the disabled controls is settled (Pass 6).
+
+### Design round 3, Pass 3: Journey (6/10 → 9/10)
+
+Storyboard of the accepted journey (restated; no new decision):
+
+| Step | User does | User feels | Plan specifies? |
+|---|---|---|---|
+| 1 | Alex (backend) sees "Decisions 1" in the Review queue | something needs me | Yes: D7 chips, nav badge |
+| 2 | Opens the item; lands on the decision's detail | oriented | Yes: R2-9 destination, design D2 header |
+| 3 | Reads the message tagged "New since confirmed" | what changed? | Yes: layout A |
+| 4 | Compares the confirmed and new readings | was I wrong? → neutral copy "The thread changed after Alex confirmed it" | Yes |
+| 5 | Sets a status for the new reading; nothing preselected | deliberate | Yes; a mid-read change is handled by D10 |
+| 6 | Re-decides the flagged link | done | Yes: V5 |
+| 7 | Next day, Maya's catch-up shows "Confirmed · Changed since confirmed" | cautious, not alarmed | Yes: V4, D6 |
+
+Time horizons: 5 seconds, the amber chip says "check this"; 5 minutes, both readings sit in one panel; long term, the team trusts "Confirmed" because it never silently survives a change. No issues found.
+
+### Design round 3, Pass 4: Generic-UI risk (7/10 → 9/10)
+
+Classifier: OPERATE (app UI). Hard rejections: none, except that the approved layout A drew each reading as a colored-border box (close to #7, "app made of stacked cards"). Litmus: brand clear YES (`</>` mark, design D7); one anchor YES (the amber notice); scannable by headings YES; one job per section YES; cards necessary NO (for the readings); motion NONE; premium without shadows YES.
+- **Issue 6, RESOLVED (D11 = 6A):** each reading is a labelled section with a heading and StatusChip ("✓ Confirmed reading", "? New AI reading · not verified"), separated by a 1px `--border` divider. Only the amber notice keeps a tinted box (the existing "You weren't in this thread" pattern). The text overrides the mockup's colored borders.
+
+### Design round 3, Pass 5: Design system (6/10 → 9/10)
+
+- New chips reuse `StatusChip` with `--warn` (icon plus text).
+- **Issue 7, RESOLVED (D12 = 7A):** add `FilterChips` to §13.2: single-select, exactly one selected (default All), each chip "Label N" with tabular numerals, selected chip in `--accent`, zero-count chips disabled; arrow keys move, Enter/Space select. `SegmentedControl` keeps its rule: nothing preselected, review choices only.
+- **Mockup overrides (restated; add to the §13 list):** `review-queue-A-2.png`, Not relevant and Dismiss look enabled while evidence is unavailable (the text disables them, R2-10/V1-C); `catchup-A.png`, the link confidence line lists "field cited" (UD-18 moves the citation to the card) and the coverage line predates V9; `decisions-changed-reading-20261129/variant-B.png`, the colored reading boxes (D11 = 6A) and layouts B and C in the same image.
+
+### Design round 3, Pass 6: Responsive and accessibility (6/10 → 9/10)
+
+- Desktop only, 1280px or wider (NFR-US-04), unchanged.
+- Restated: the design D9 polite live region announces the end of a run, including the Partial banner; D10 moves focus to the 409 CHANGED notice; D12's chips use arrow keys.
+- **Issue 8, RESOLVED (D13 = 8A):** disabled review actions use `aria-disabled="true"` (focusable, activation ignored), with the visible reason "Evidence unavailable: retry first" linked by `aria-describedby`; Retry evidence is the next Tab stop. Verified by keyboard E2E and axe for impacts, links and decision statuses.
+
+### Design round 3, Pass 7: Unresolved decisions
+
+8 resolved (issues 1–8: D6–D13), 0 deferred. Post-pass mockup update: not regenerated (D14 = keep; the text overrides, as in design D12).
+
+### Design round 3: NOT in scope
+- Regenerating the Decisions & links mockup (D14: the text overrides).
+- Replacing the three older mockups; their contradictions are listed as overrides instead.
+- Mobile and tablet layouts (NFR-US-04).
+- A full design system (`/design-consultation` TODO).
+
+### Design round 3: What already exists
+- §13.1 design D1–D11, §13.2 tokens and components, §13.3 state table.
+- Approved mockups in `docs/architecture/mockups/` plus the new `variant-B.png` reference.
+- Reused patterns: `StatusChip`, the warning box ("You weren't in this thread"), the Partial banner, the disabled-with-reason button, the counter tabs, the freshness line.
+
+**TODOS.md:** no new design-debt TODOs; every gap was decided here. These decisions are applied to `revised-design.md` §13 together with TODO-R3.
+
+## Design Review Implementation Tasks (round 3)
+Synthesized from this review's findings. Each task derives from a specific finding above. Run with Claude Code or Codex; checkbox as you ship. Feature work at ~30× human/CC, docs at ~5×.
+
+- [ ] **DT8 (P1, human: ~4h / CC: ~15min)** — client — Build the changed-decision display
+  - Surfaced by: Pass 1 issue 1 (D6), Pass 4 issue 6 (D11), Pass 2 (D10)
+  - Files: `client/` (Decisions list Status cell, decision detail)
+  - Verify: golden/E2E: two-chip Status cell; layout A sections without colored boxes; 409 CHANGED notice, cleared Set status and focus
+- [ ] **DT9 (P1, human: ~3h / CC: ~10min)** — client — Build the Catch-up Partial banner, dropped-explanation card and coverage line
+  - Surfaced by: Pass 2 issues 3–4 (D8, D9), V9
+  - Files: `client/` (Catch-up)
+  - Verify: golden: each banner reason combination; card keeps facts and shows the dropped-explanation line without moving; "N of M" only when N < M
+- [ ] **DT10 (P1, human: ~3h / CC: ~10min)** — client + shared — Build the queue state tabs, FilterChips and the Link "decision changed" item
+  - Surfaced by: Pass 1 issue 2 (D7), Pass 5 issue 7 (D12), V5
+  - Files: `client/`, `client/styles/` (FilterChips)
+  - Verify: component + API: counts per state and per type, default All, zero chips disabled, keyboard arrows
+- [ ] **DT11 (P1, human: ~2h / CC: ~15min)** — client — Make disabled review actions focusable with their reason
+  - Surfaced by: Pass 6 issue 8 (D13)
+  - Files: `client/` (shared button wrapper)
+  - Verify: keyboard E2E + axe for impact, link and decision-status items while evidence is unavailable
+- [ ] **DT12 (P2, human: ~45min / CC: ~10min)** — docs — Apply design round 3 to `revised-design.md` §13.1–13.3 and the mockup-override list
+  - Surfaced by: all passes (with TODO-R3)
+  - Files: `docs/architecture/revised-design.md`
+  - Verify: every row of the Pass 2 table and every override appears in §13
+
+## Design Review Completion Summary
+
+```
+  +====================================================================+
+  |         DESIGN PLAN REVIEW — COMPLETION SUMMARY (round 3)          |
+  +====================================================================+
+  | System Audit         | no DESIGN.md (§13.2 tokens); 3 screens      |
+  | Step 0               | 4/10 initial; all 7 passes + 1 mockup set   |
+  | Pass 1  (Info Arch)  | 5/10 → 8/10 after fixes                     |
+  | Pass 2  (States)     | 4/10 → 9/10 after fixes                     |
+  | Pass 3  (Journey)    | 6/10 → 9/10 after fixes                     |
+  | Pass 4  (AI Slop)    | 7/10 → 9/10 after fixes                     |
+  | Pass 5  (Design Sys) | 6/10 → 9/10 after fixes                     |
+  | Pass 6  (Responsive) | 6/10 → 9/10 after fixes                     |
+  | Pass 7  (Decisions)  | 8 resolved, 0 deferred                      |
+  +--------------------------------------------------------------------+
+  | NOT in scope         | written (4 items)                           |
+  | What already exists  | written                                     |
+  | TODOS.md updates     | 0 items proposed                            |
+  | Approved Mockups     | 3 generated, 1 approved                     |
+  | Decisions made       | 8 added to plan (D6–D13)                    |
+  | Decisions deferred   | 0                                           |
+  | Overall design score | 4/10 → 8/10                                 |
+  +====================================================================+
+```
+
+Unresolved Decisions: none. Every rated pass is at 8/10 or higher, so the round-3 states are design-complete. Run `/design-review` after implementation for visual QA.
+
+## GSTACK REVIEW REPORT
+
+| Review | Trigger | Why | Runs | Status | Findings |
+|--------|---------|-----|------|--------|----------|
+| CEO Review | `/plan-ceo-review` | Scope & strategy | 0 | — | — |
+| Outside Review | Codex `codex exec` (plan-review, host=claude) | Independent 2nd opinion | 2 | completed (latest, eng round 3; round 1 unavailable: missing_markers) | 10 findings, all verified |
+| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 2 | ISSUES OPEN | 57 issues, 1 critical gap (all dispositioned; doc edits pending as TODO-R3) |
+| Design Review | `/plan-design-review` | UI/UX gaps | 2 | CLEAR | score: 4/10 → 8/10, 8 decisions |
+| DX Review | `/plan-devex-review` | Developer experience gaps | 0 | — | — |
+
+- **OUTSIDE COVERAGE:**
+  - Eng phase, round 3: Codex completed, 10 findings, each verified against the documents. Round 1: Codex unavailable (missing_markers), no coverage credited.
+  - Design phase, rounds 1 and 3: outside design voices skipped by owner choice.
+- **CROSS-MODEL:** eng phase only: Claude (host) and Codex (gpt-6.2-astra) agree the round-2 text needed correction before contracts freeze. No external model reviewed the design phase.
+- **VERDICT:** DESIGN CLEARED. Eng Review is ISSUES OPEN (all findings have approved dispositions; the corrections wait on TODO-R3). Eng review required.
+
+NO UNRESOLVED DECISIONS
