@@ -3033,22 +3033,660 @@ None in this review.
 - K-18 (4/10): K1's continuation keeps covered-slice state per persona × task × window kind × since in memory. Tiny at study scale; no change.
 - (4/10): one project reported GitHub dropping `patch` fields when `per_page` exceeded about 70 (SKARA-1406, 2022). The files adapter should keep the default page size; E-8 checks it. Not a design change.
 
+## Eng review round 5: were the round-4 corrections applied completely and consistently? (2026-11-29)
+
+| | |
+|---|---|
+| Target (fixed) | `docs/architecture/revised-design.md` (option B), file sha256 `31d2f9a64888d5ed…` (the TODO-R4 result recorded at line 3009, committed as `40d937d`), focused on §23 and the sections it lists, checked against the rest of the document and `docs/requirements-analysis.md` v1.5 (file sha256 `f29aa4e3fb54dcc7…`, UD-24) |
+| Report file | This file, as the owner asked. Earlier content is preserved unchanged. |
+| Write policy | Plan phase only. This review edits only this file. `revised-design.md` and RA change only after the owner approves that documentation edit. No code. |
+| Reviewer bias | Claude wrote PC, the synthesis and the TODO-R4 edit under review, so this round checks Claude's own edit. |
+| Numbering | Questions D1… are **round 5** numbers (the /office-hours offer reused its earlier answer, so D1 is the first decision). Findings are W-n; ledger records are W1…; Codex findings are OV5-n. |
+
+### Startup and scope record (round 5)
+
+- **Prerequisite offer:** reused the earlier answers (round-1 D2 = B at line 33, round-4 D1 = B at line 2448: skip /office-hours). Not re-asked.
+- **Cross-project learnings:** on. Applied: slack-history-misses-old-root-replies (2026-11-29) to W-1; plan-reality-receipts-repo-relative to the receipts below; outside-voice-give-found-list-for-new-findings and codex-outside-voice-recommendation-marker to the outside voice.
+- **Complexity gate:** trips (8 server modules plus client, shared, config and fixtures; 16 tables). Resolved by exact prior answers D5 = A and D6 = A (lines 26–27), as carried by rounds 3 and 4 (lines 1332, 2450). Round 4 added no module or table: §4 still lists 16; it added the hidden `pr_link` state `not_suggested` and two columns (`pr_link.judged_at`, `source_observation.last_checked_at`) and removed `assessment.pr_base_sha`.
+- **Scope record:** feature answers: D6 = A (line 26); structure: D5 = A + round-2 Q1 + the round-3 and round-4 scope records (lines 1333, 2451); accepted scope: the RA Must scope as delivered in `revised-design.md` §2; pending remedies: none at scope level.
+- **Scope Challenge result:** scope accepted as-is → MODE = FULL_REVIEW.
+
+### Scope Challenge (round 5)
+
+- **What already exists:** no code. Two commits; `40d937d` committed the TODO-R3 and TODO-R4 edits after the round-4 record was written (that record says "no commit", line 3009). Both file fingerprints equal the ones recorded at line 3009 [measured: shasum]. All 118 RA IDs appear exactly once in §20 [measured: comm, no difference, no duplicates].
+- **Minimum change:** every finding below is a documentation correction or one mechanism choice. None adds a feature, module or table.
+- **Search:** round 4 added no new architectural pattern (one hidden state, two columns, one compare-and-swap argument). Aside is not installed; no web search was needed.
+- **TODOS cross-reference:** `TODOS.md` holds the design-consultation item and the completed TODO-R3 and TODO-R4. None blocks this review.
+- **Distribution:** documentation only.
+- **Findings:** No issues found at scope level.
+
+**Reality rows:**
+- REALITY: premise-table finding 8 premises, unverified=1: (1) TODO-R4 applied, fingerprints match line 3009: TRUE; (2) 118/118 IDs traced: TRUE [measured]; (3) "no stale round-3 wording outside §23's history" (line 3009): FALSE, §10's known-thread row still says "every reply since that thread's last observation" (W-5); (4) "every K-n and OV4-n correction cited at its section" (line 3009): FALSE, OV4-7 is applied in §13.3 and §14 but absent from §23 (W-7); (5) "The owner chose the recommended option on every round-4 question (D2–D6)" (`docs/architecture/revised-design.md:943`): TRUE, answers at lines 2694, 2741, 2795, 2847, 2897; (6) "Critical gaps: none remain" (`docs/architecture/revised-design.md:396`): contradicted by W-1; (7) 16 tables: TRUE [measured: §4]; (8) Slack history selects threads by root timestamp, so a finished slice hides later replies: UNVERIFIED live (round-1 A3 checked the Slack docs, line 63; E-1) `docs/architecture/revised-design.md:396`
+- REALITY: already-done pass no remote configured; only commits `9388328` and `40d937d`; nothing relanded `docs/architecture/plan-review-2026-11-28.md:3009`
+- REALITY: surface-check pass round 4 named no new CLI, flag or library surface; the jsdiff and swagger-parser surfaces were checked in rounds 3 and 4; the proposed `expired` value is a doc finding (W-6) `docs/architecture/revised-design.md:335`
+- REALITY: binding-decisions finding no branch decisions are logged, so the round-4 ledger binds; W-1 reopens K1's cursor landing (round-4 D2 = A) on a new risk `docs/architecture/plan-review-2026-11-28.md:2695`
+- REALITY: numbers pass 118 IDs [measured: comm]; 16 tables [measured: §4]; §23's "26 issues (K-1…K-18)" (`docs/architecture/revised-design.md:941`) is 18 findings plus 8 test gaps [measured: `docs/architecture/plan-review-2026-11-28.md:3019-3021`], worded in W-7
+- REALITY: deferred-asks pass no linked issue `docs/architecture/revised-design.md:5`
+- REALITY: pr-count pass documentation-only review, no PR and no remote; publishing needs owner approval (CON-05) `docs/architecture/revised-design.md:59`
+
+### Round 5, Section 1: Architecture
+
+**Design-twice:** not applicable. Round 4 adds no module, service or public boundary.
+
+**Findings, most severe first:**
+
+1. **W-1** [CRITICAL] (confidence: 7/10) `docs/architecture/revised-design.md:205-211` "it records the covered slices and the position (last message ts) inside a partly read slice, so a later Refresh or Retry with the same key reads only what's left plus newer slices up to its own upper bound", with `:243-245` "automatic + full window coverage + no discards + Ready ─► last_catchup_at = window_start = the covered upper bound" and `:606` "lands the cursor on its own bound". Slack history lists threads by root timestamp (`:197`; round-1 A3, line 63; prior learning applied: slack-history-misses-old-root-replies, confidence 8/10, from 2026-11-29). A reply posted after a slice was read, on a root inside that slice, is visible only by reading the slice again. The Refresh skips the slice, then moves the cursor to its own upper bound, past the reply. The next catch-up selects roots with `latest_reply ≥` that bound, so no catch-up ever reads the reply. Known decision threads (re-read in full, `:199`) and PR-referenced threads (`:202`) are safe; every other thread is not, for example a proposal answered after the first run. The continuation lives in memory with no expiry, so a Refresh the next day skips a whole day of replies. This contradicts DR3-3's "Nothing is skipped" (`:490`), INV-22's "full window coverage" (`:429`) and RA SM-6's "never skipped" (`requirements-analysis.md:344`). No test covers it, and users see a Ready run: a silent gap. Reopens K1's cursor landing (round-4 D2 = A, line 2695). → W1 (D1)
+2. **W-2** [INFORMATIONAL] (8/10) `docs/architecture/revised-design.md:370` "Every resolving command (Confirm, Not relevant, Dismiss, Confirm link, Reject, Set status) and Undo re-check, inside the command, the reviewed version and the last-known availability within the TTL" (OV4-10, OV4-14). Commands read only `store/` and `rules/` (`:101` "commands → store, rules (SM tables)"); the raw TTL cache lives in `sources/` memory (`:89`). Only `review_item` stores `evidence_status` (`:155`), with no time, so "older than the TTL" can't be computed; `decision` (`:150`) and `pr_link` (`:152`) store no availability, and a failed fetch installs no `source_observation` (`:153`). For links and decision statuses the command has nothing to re-check, so the "API and UI offer identical actions" proofs (`:587`, `:617`) can't pass. The impact-age part dates from C9 (round 1); OV4-10 widened the check to every item type and OV4-14 added the TTL age. This is also split ownership (red flag 5): availability lives in `review_item` for impacts and nowhere for shared items. → W2 (D2)
+3. **W-3** [INFORMATIONAL] (7/10) `docs/architecture/revised-design.md:152` "A judgment that yields no suggestion is stored as `not_suggested` with the judged version and `judged_at`" and `:233-234` "every (current decision version, known relevant PR) pair with no pr_link judged on that version is judged". On a confirmed or rejected row, the AI's judgment for a newer version goes only into the `ai_*` columns (`:152`, `:351`; V5, INV-03). The text doesn't say that an `ai_decision_version_id` judgment counts as "judged on that version", or that it sets `judged_at`. Read literally, a link decided on A is re-judged on every run after B arrives and stays first in the rotation (the starvation K3 removed), and a no-suggestion outcome on B could be written as `state = not_suggested`, overwriting a human decision. **Factual correction (completes K3 under V5 and INV-03):** a pair counts as judged on version X when `decision_version_id = X` (suggested, not_suggested) or `ai_decision_version_id = X` (confirmed, rejected); every judgment sets `judged_at`; on a decided row, every outcome, including no suggestion, goes only into the `ai_*` columns and never changes `state`.
+
+Distribution: no new artifact. Each round-4 path's realistic failure is handled in §10 except W-1 (silent) and W-2 (the API can't enforce the rule it states).
+
+**Dispositions (Section 1):** W-1 accepted as A (W1, D1): the cursor moves to the bound of the run that started the continuation; UD-25 amends SM-6. W-2 accepted as A (W2, D2): fetch outcomes per subject on `source_observation`, availability derived by one rules function. W-3: factual correction; it restores INV-03 and completes K3, so it needs no question. All are applied with the round-5 documentation edit.
+
+### Round 5, Section 2: Code quality
+
+All findings are documentation accuracy issues in the TODO-R4 edit or in RA v1.5. Most severe first:
+
+4. **W-5** [INFORMATIONAL] (9/10) `docs/architecture/revised-design.md:384` §10 "Known decision threads exceed the per-run refresh budget | … | Oldest observations refresh first; each refresh reads every reply since that thread's last observation (V9)". §1 (`:29`), §5 (`:199-201`) and §9 (`:353`) now say whole-thread re-read, least recently checked first (OV4-2, OV4-3); §23's OV4-2/OV4-3 row (`:959`) lists §1, §4, §5, §9 and §14 but not §10. A lane building from §10 rebuilds the gap OV4-2 closed (an edit to an older cited reply goes unflagged). §14:607's golden would fail on it, so it isn't a critical gap. **Factual correction (OV4-2, OV4-3 are approved):** the row's recovery reads "Least recently checked first (`last_checked_at`); each refresh re-reads the whole thread: root, every reply, edits and reactions (V9, OV4-2, OV4-3)", and §23's row adds §10.
+5. **W-7** [INFORMATIONAL] (9/10) §23 bookkeeping (`docs/architecture/revised-design.md:941-965`). OV4-7 ("Rejected for the earlier reading", applied at `:540` and `:612`) has no row; the round-4 record claimed "every K-n and OV4-n correction cited at its section" (line 3009). "26 issues (K-1…K-18)" (`:941`) reads as 26 findings, but K-1…K-18 are 18 findings and the other 8 are test gaps (lines 3019-3021). **Factual correction:** add an OV4-7 row (§13.3, §14); reword to "18 findings (K-1…K-18) and 8 test gaps"; the OV4-2/OV4-3 row adds §10 (W-5).
+6. **W-8** [INFORMATIONAL] (7/10) `docs/requirements-analysis.md:564` UD-19 "An edited cited message flags "Changed since analysis" until a member re-confirms" and `docs/architecture/revised-design.md:643` "until re-confirmed". SM-1 (`requirements-analysis.md:295`) says "until a member re-confirms or a material re-read replaces the flag", and the design follows it (OV-5a, OV4-16: `revised-design.md:150`, `:368`, `:539`). RA ranks UD entries first when sources conflict (`requirements-analysis.md:12`), so the UD-19 summary reads as overriding the SM-1 row it amends. **Factual correction (OV-5a, approved in round 3):** UD-19 in RA §11.4 and design §15 add "or until a material re-read replaces it with "Changed since confirmed"".
+7. **W-6** [INFORMATIONAL] (6/10) `docs/architecture/revised-design.md:335` "`digestStatus: same | changed | unavailable | expired` … `expired` means the last-known availability is older than the TTL; this request re-fetches it". Medium confidence, verify this is actually an issue: a response produced by a re-fetch reports the fresh result, so it can never say `expired`. The state the UI acts on (resolving actions disabled, `:367`) belongs on the item DTO that carries `allowedActions` (`:338`). **Factual correction (completes OV4-14 under W2 = A):** item DTOs carry the derived evidence state (available, changed, unavailable, expired); `GET /api/evidence` re-fetches an expired subject and returns `same | changed | unavailable`.
+
+Shared-code opportunities: none (no code). W2 = A puts availability in one `rules/` function that both the DTO builder and the commands call, which removes a would-be duplicate. Diagrams: the §5 run pseudo-code (`:205-211`, `:243-245`) needs W1's cursor text; no other diagram is stale.
+
+**Dispositions (Section 2):** W-5, W-6, W-7 and W-8: factual corrections, each restoring an approved decision (OV4-2/OV4-3, OV4-14 with W2, the round-4 record, OV-5a). Applied with the round-5 documentation edit.
+
+### Round 5, Section 3: Tests
+
+**Framework:** unknown. No code and no test files (`git ls-files`: none), and neither CLAUDE.md nor AGENTS.md has a Testing section. §14's layers stay proposals; no framework is proposed here.
+
+**Round-4 corrections and round-5 answers against §14** (`[PLANNED]` = a §14 row covers it; `[GAP→ADD]` = required proof of an approved answer or correction, added below):
+
+```
+CODE PATHS (proposed)                                        USER FLOWS
+[+] pipeline: Slack resume (K1, OV4-4, W1)                   [+] Long history: Partial, then [Refresh]
+  ├── [PLANNED ★★★] Refresh resumes, in-slice §14:606          ├── [PLANNED ★★★] page-cap banner line §14:608
+  ├── [GAP→ADD] cursor at the starting run's bound (W1)        └── [GAP→ADD] next-day reply in a finished slice shows (W1)
+  └── [GAP→ADD] reply to a root in a finished slice is read  [+] Teammate confirms a link while GitHub is down
+[+] pipeline: known-thread refresh (OV4-2, OV4-3, W-5)         ├── [GAP→ADD] Confirm link refused, reason shown (W2)
+  └── [PLANNED ★★★] whole thread + last_checked_at §14:607     └── [GAP→ADD] API and UI agree for each item type (W2)
+[+] commands: installObservation (OV4-11, W2)                [+] Item opened after the TTL
+  ├── [PLANNED ★★★] expected number, refused install §14:618   └── [GAP→ADD] actions disabled until refreshed; GET never says expired (W-6)
+  └── [GAP→ADD] failed fetch sets last_failed_at only (W2)
+[+] rules: item availability (W2)
+  └── [GAP→ADD] available / unavailable / expired from the cited subjects
+[+] commands: eligibility re-check (OV4-10, OV4-14)
+  └── [PLANNED ★★] rejects when unavailable or past TTL §14:617 (buildable only with W2's input)
+[+] pipeline: link judging (K3, W-3)
+  ├── [PLANNED ★★★] cap 1, unrelated pair judged once §14:614
+  └── [GAP→ADD] decided link: B judged once into ai_*, state kept (W-3)
+
+LLM integration: no prompt, schema or model change in round 4 or 5. judge_link eval unchanged (Increment 2) [→EVAL].
+
+COVERAGE: 6/15 paths have a planned test (40%) | Code paths: 5/10 (50%) | User flows: 1/5 (20%)
+QUALITY: ★★★:5 ★★:1 | GAPS: 9, all closed by the required proof below (0 E2E; golden, API and component cover them)
+```
+
+**Required proof added to §14** (from D1, D2 and the factual corrections; no new policy):
+
+| Behavior | Test | Value |
+|---|---|---|
+| Partial at U1; a reply at a time between U1 and U2 on a thread that isn't a known decision, whose root is in a finished slice; Refresh at U2 completes the window: the cursor lands on U1, and the next catch-up shows the reply | golden (extend §14:606; §14:593 and :606 assert the starting run's bound) | protects=W1 (SM-6 via UD-25); fails_when=the cursor lands on the completing run's own bound; why_new=§14:606 asserts "its own bound" and posts no reply between runs; seam=none; no_claim=Slack's parent-timestamp selection (fixture; E-1) |
+| A failed fetch of the PR behind a link: Confirm link and Reject are refused with zero source calls, and the link DTO shows "Evidence unavailable" with the same actions the API allows; the same for a decision's thread and an impact's component files; past the TTL the item is expired, and `GET /api/evidence` re-fetches and returns same, changed or unavailable | API + component (extend §14:587 and :617) | protects=W2, W-6 (OV4-10, OV4-14, FR-RV-06); fails_when=availability is read from `review_item` only, or the DTO and the command derive it differently; why_new=§14:617 asserts a refusal with no stored input to drive it; seam=none; no_claim=real Slack/GitHub failure modes (fixture ports) |
+| A link confirmed on A, material B arrives, cap 1: the pair (B, PR) is judged once, into the `ai_*` columns with `judged_at` set; a no-suggestion outcome leaves `state = confirmed`; the next run judges the pair behind it | golden (extend §14:614) | protects=W-3 (K3, V5, INV-03); fails_when="judged on that version" reads `decision_version_id` only, or the outcome writes `state`; why_new=§14:614 covers undecided pairs only; seam=none; no_claim=judge_link quality (fixture) |
+
+**Considered and dropped:** a new test for W-5. §14:607's golden (whole-thread refresh, `last_checked_at` rotation) already fails if §10's stale text is built. W-7 and W-8 change only bookkeeping text.
+**Tests made obsolete:** none. Every addition extends an existing §14 row.
+**Regression rule:** no code exists, so no running behavior is at risk.
+
+**Dispositions (Section 3):** 9 gaps; all are required proof of D1, D2 or factual corrections, so all are accepted with them. No pending test decision.
+
+### Round 5, Section 4: Performance
+
+8. **W-9** [INFORMATIONAL] (5/10) W2 = A derives each item's availability from its cited subjects' current observations, and the review-queue projection (`docs/architecture/revised-design.md:165-175`) lists every item for a persona. Medium confidence, verify this is actually an issue: one lookup per item is an N+1 read. Scale: tens of items in the study [estimated], so the cost is small, and the UNIQUE(subject_kind, subject_id, observation_no) index (`:153`) serves one batched read. **Disposition:** noted for WP4's `queries/` projection (load the cited subjects in one query); no design change.
+
+W1 = A: the catch-up after a resumed coverage re-reads from the starting run's bound. A history long enough to need two runs needs two again in the next cycle, which is the same run count as K1 as approved (a new `since` always starts a new continuation). Scale unknown until E-1 and WP7. No change.
+
+No queries in loops, unbounded queries or missing indexes were found in the round-4 text beyond W-9. `pr_link` rotation reads by UNIQUE(decision_id, pr_number) (`:152`) and `judged_at`, a small set at study scale [estimated].
+
+**Dispositions (Section 4):** W-9 noted, no change. W-10 suppressed (appendix).
+
+### Round 5: Outside voice (Codex, completed)
+
+Provider: Codex `codex exec`, model gpt-6.2-astra (gstack catalog), read-only sandbox, 5-minute cap, `OUTSIDE_STATUS: completed`. Input: this round's decisions (W1, W2) and corrections W-3…W-9 first, marked "do not repeat", then pointers to the repository files (prior learning outside-voice-give-found-list-for-new-findings). Codex also wrote the round-2, round-3 and round-4 outside findings, so agreement with those counts as one datum.
+
+```
+CODEX SAYS (plan review — outside voice):
+════════════════════════════════════════════════════════════
+1. High — W1 still loses replies when the lookback advances. With a 14-day first window, a 35-day-old root is inside the permitted 30-day pre-window lookback. A reply arrives after its slice was read. Even with the cursor correctly returned to the first run's start, the next lookback reaches only 30 days back. An unknown, unreferenced root is now unreachable. The proposed golden test needs this boundary case before the banner can promise "Nothing is skipped." docs/architecture/revised-design.md:197, docs/requirements-analysis.md:222, docs/architecture/plan-review-2026-11-28.md:3134
+2. High — A Slack bookmark can certify work that never passed the task's current filter. Run one reads a slice while the task maps to component A and filters out a thread about B. Add B before Refresh. The continuation key still matches, so Refresh skips that slice and can finish Ready. The publication check protects cards that were produced. It cannot recover a thread filtered out before publication. Invalidate coverage when the filtering inputs change, or retain enough discovery data to reapply the filter. docs/architecture/revised-design.md:186, :206, :265, :354
+3. High — W2 cannot represent the required S-3 failure on first access. S-3 cites a thread outside the allowlist. The guard prevents a successful fetch, so the thread has no current source_observation on which to set last_failed_at. If the availability query joins only existing observations, it sees the successful PR and can enable Confirm. Define missing or denied evidence as unavailable and test the resolving command against S-3 before any successful thread fetch. docs/requirements-analysis.md:592, :593, docs/architecture/proposal-claude.md:484, docs/architecture/plan-review-2026-11-28.md:3252
+4. High — The stored fingerprints cannot identify an edit to a cited message. A decision version stores the old per-message digests. The current observation stores one digest for the entire thread. After the raw cache expires, the queue cannot distinguish an edit to the cited agreement from an unrelated reply added to the same thread. Persist the current per-citation digests or the comparison result when installing the observation. Test both changes after cache eviction. docs/architecture/revised-design.md:150, :151, :153, :368
+5. High — Refreshing historical evidence can roll the current observation backward. A saved assessment opens component lines at its pinned commit A. The component observation represents default-branch head B. If W2 installs the successful read of A against the current observation number for B, the compare-and-swap can succeed because B did not move during the fetch. If it only updates B's timestamp, it claims B was checked. The evidence-fetch contract must distinguish the revision requested from the current subject being refreshed. docs/architecture/revised-design.md:153, :282, :353, docs/architecture/plan-review-2026-11-28.md:3252
+6. High — A negative link judgment can survive a new explicit PR reference. Judge a pair not_suggested, then edit only the PR body to add the decision ID. The PR gets a new observation, but W-3 still counts the pair as judged on the unchanged decision version. The barrier test covers an edit during judgment. It misses an edit after judgment, when the hidden row can suppress the required High suggestion. Include the relevant PR observation in judgment validity. docs/architecture/revised-design.md:233, :288, :618, docs/architecture/plan-review-2026-11-28.md:3080
+7. High — Link confirmation still accepts PR evidence the reviewer never saw. Open a suggestion, then install a PR observation that removes its explicit decision reference. Before the link row is re-judged, both expectedVersion and decisionVersionId still match. W2 also reports a fresh successful fetch. Confirm can therefore save the old suggestion after its supporting evidence changed. Bind the command to the displayed PR observation and test that interval. docs/architecture/revised-design.md:153, :343, :436, docs/architecture/plan-review-2026-11-28.md:3252
+8. High — UD-24 leaves a team reviewer unable to refresh an expired shared link. Decisions and links are team-visible. The GitHub exception permits an out-of-window PR read only for the persona's tasks. A teammate with no task associated with that PR can open the shared item, but after the TTL expires, Retry needs a read outside the approved scope. The owner must settle whether shared review authorizes that read before WP0 freezes the source guard. docs/requirements-analysis.md:174, :569, docs/architecture/revised-design.md:340, :367
+9. High — A material re-read can falsely attribute a confirmation. The schema binds every human status to a version, including Unresolved and Not a decision. The changed-reading screen labels the older version "Confirmed reading" and names the person who confirmed it. Mark A Unresolved, then extract a materially different B. The specified screen either credits the reviewer with a confirmation they never made or has no defined presentation for B. Render the actual historical status and test this transition. docs/architecture/revised-design.md:150, :539, :590, docs/requirements-analysis.md:150
+10. High — A merge can leave the classification and explanation contradicting each other. Merge an open PR into the default branch with its head, patch, title and body unchanged. The specified PR fingerprint is unchanged. Stage 5 reuses the explanation, although the classification changes from Potentially breaking to Breaking and the original explanation was generated from the open state. Include lifecycle state in the observation and make state-dependent prose refreshable without reopening the review. docs/architecture/revised-design.md:153, :223, :284, docs/architecture/proposal-claude.md:341
+11. Medium — A permanently failing thread can monopolize the refresh budget. With a budget of one, the oldest thread fails. W2 deliberately leaves last_checked_at unchanged, and rotation sorts by that column. The same thread wins every subsequent run while reachable threads accumulate undetected edits. Order attempts fairly while preserving the last-success timestamp for evidence expiry. docs/architecture/revised-design.md:199, :607, docs/architecture/plan-review-2026-11-28.md:3252
+12. Medium — A non-material re-confirm breaks Resolved counts. Confirm a link on A, then re-confirm a typo edit on non-material successor B. The link correctly remains bound to A and stays resolved under the material-change rule. The queue admits older-version links to Needs review and defines Resolved by the current version. A literal projection misfiles or drops the link. Test both tabs and counts after this exact transition. docs/architecture/revised-design.md:170, :173, :369, :615
+13. Medium — Retry can reuse the failure it was meant to recover from. A failed assessment occupies the same unique fact key as a successful one. Retry runs stages 3–5, where matching fact key, prompt and model unconditionally select reuse. After a transient model failure, all three still match. Require a valid completed explanation for reuse and test an unchanged-input Retry that succeeds. docs/architecture/revised-design.md:154, :223, :227, :259
+
+Recommendation: Hold the WP0 contract freeze because the proposed schema and APIs can still skip qualifying discussions, accept reviews against changed evidence, and attribute a confirmation nobody made.
+
+VERDICT: FINDINGS
+════════════════════════════════════════════════════════════
+```
+
+(Markdown emphasis in Codex's output is dropped here and repeated file names are shortened to `:line`; the chat transcript has it verbatim.)
+
+**Cross-model tension: each finding verified by Claude against the documents.**
+
+| # | Verdict | Evidence | Disposition |
+|---|---|---|---|
+| OV5-1 | Rejected | The same reply is missed without any split: a single run at U1 also moves the cursor to U1, and the next lookback starts at U1 − 30 days. It is UD-17's approved bound (round-2 Q4; `requirements-analysis.md:222`), not a W1 effect | No change. DR3-3's "Nothing is skipped" refers to the window; UD-17 bounds the lookback |
+| OV5-2 | Confirmed (7/10) | `:186` admission captures the component-set digest and mapping versions; `:206-210` the continuation key ignores them; the prefilter (`:265`) uses mapped endpoints, identifiers and the component name | **Correction (completes K1 under OV-7):** the continuation records the task component-set digest and each component's `mapping_version` from the run that started it; a later run whose admission values differ discards the continuation and starts from `window_start`. Known limit, recorded: a thread in an already-read slice that mentions by number a PR first seen in the resumed run is not re-prefiltered (PR-to-thread references are still fetched directly, C3) |
+| OV5-3 | Confirmed (8/10) | S-3 (`requirements-analysis.md:591-593`): the PR cites a thread in a non-whitelisted channel, expected "Evidence unavailable" and unresolved; PC `proposal-claude.md:484`; W2's rule needs an existing observation | **Correction (completes W2, FR-RV-06):** an item's cited subjects include every source it references; a cited subject with no current observation counts as unavailable |
+| OV5-4 | Confirmed (8/10) | `:150` "Changed since analysis" compares per-message digests with "the current thread observation"; `:153` stores one fingerprint per subject; the raw cache expires (PC: about 10 min) | **Correction (completes K-6, V3, C5; the flag stays derived):** a `slack_thread` observation also stores `message_digests_json` (message ID → SHA-256; never text, NFR-PR-03), so the flag compares the bound version's cited digests with stored current digests after the cache expires |
+| OV5-5 | Confirmed (7/10) | W2 (line 3252) records fetch outcomes through `installObservation`; citations open a pinned component commit (`:282`); a component observation is the default-branch head (`:153`) | **Correction (completes W2 under R2-3):** a read of a pinned revision (a citation's component commit, an assessment's PR head) records only the outcome (`last_checked_at` or `last_failed_at`) on the subject's current observation and never installs a fingerprint; only reads of a subject's current state install |
+| OV5-6 | Plausible, medium (5/10) | A PR body edit bumps the PR's update time, so it is a candidate PR in the next window (`:193`) and the main stage-6 path scores it; but `:233-239` puts the "judged on that version" skip in the same block, and W-3 defines "judged" without the PR | **Correction (restores V12 "E is always High" and R2-14):** the "judged on that version" skip applies only to the known-PR rotation; every candidate PR (updated in the window) is scored, so a new explicit reference moves a `not_suggested` row to Suggested |
+| OV5-7 | Confirmed (7/10) | `:343` link review carries `decisionVersionId` but no PR observation; INV-29 (`:436`) "a person attests only to evidence they were shown"; the status route already binds `observationId` (`:342`) | **Correction (completes INV-29 and OV4-1):** link review also carries `prObservationId`; a different current PR observation returns `409 CHANGED`, handled as in DR3-5 |
+| OV5-8 | Confirmed (7/10) | UD-24 (`requirements-analysis.md:569`) "for the persona's tasks"; links are team-visible (FR-RV-10, `:174`; `revised-design.md:340`); links aren't task-scoped, so "a link for the persona's tasks" has no defined meaning | **Requirement scope** → W3 (D3) |
+| OV5-9 | Confirmed (8/10); pre-existing since round 3 (V-15 bound every status, DR3-6 specified only Confirmed) | `:150` "Changed since confirmed" = current version materially newer than the human one, for any human status; `:539` "✓ Confirmed reading ("Confirmed by <name> · <date>")"; FR-DL-03 (`requirements-analysis.md:150`) "Confirmed appears only after a team member verifies it" | **Display rule** → W4 (D4) |
+| OV5-10 | Confirmed (8/10) | PC `explain_impact` input includes "PR metadata and state … the rule classification" (`proposal-claude.md:340`); classification is derived at read time (`:284`); stage 5 reuses on a fact-key, prompt and model match (`:223`) | **Implementation choice** → W5 (D5). Also a **correction (completes OVC4):** the PR state that read-time classification needs has no stored home; a `pr` observation stores `pr_state` (open, draft, merged, closed) and `base_ref`, both part of the PR fingerprint, so a merge installs a new observation |
+| OV5-11 | Confirmed (8/10) | W2 leaves `last_checked_at` unchanged on failure; rotation orders by it (`:199-201`) | **Correction (restores V9's "every thread is read within two runs" under W2):** rotation orders by the last attempt (the later of `last_checked_at` and `last_failed_at`); availability still uses `last_checked_at` |
+| OV5-12 | Confirmed (8/10) | `:170` "decided on an older decision version"; `:173` Resolved "on the current decision version"; `:369` "a non-material successor (a re-confirm) keeps it current" | **Correction (restores V5 and OV-5 in the projection):** Needs review takes links decided on a version that a materially different version has replaced; Resolved takes links and decision statuses bound to a version with no materially newer successor |
+| OV5-13 | Confirmed (9/10) | `:154` UNIQUE(pr_number, component_id, fact_key) with `status` ∈ ready, failed, outdated; `:223` "fact-key hit, same prompt version and model ─► reuse"; `:227` "invalid ×2 ─► … + Retry" | **Correction (restores Retry, FR-IE-06):** stage 5 reuses only a `ready` assessment; a `failed` one with the same fact key, prompt and model is regenerated on Retry or the next catch-up |
+
+**Required proof from the outside-voice corrections** (added to §14 with the round-5 edit; each extends an existing row):
+
+| Behavior | Test | Value |
+|---|---|---|
+| Partial at U1 with component set {A}; B is linked to the task; Refresh discards the continuation, reads from `window_start` and finds a thread about B in a slice run 1 read | golden (extend §14:606) | protects=OV5-2 (K1, OV-7); fails_when=the continuation ignores the component set; why_new=§14:606 keeps the task's components fixed; seam=none; no_claim=Slack rate limits (fixture) |
+| S-3 before any successful thread fetch: the impact is "Evidence unavailable" and Confirm is refused with zero source calls | API (extend §14:617) | protects=OV5-3 (W2, FR-RV-06); fails_when=a cited subject with no observation counts as available; why_new=§14:617 assumes an observation exists; seam=none; no_claim=none beyond protects |
+| After the raw cache expires, an unrelated new reply leaves "Changed since analysis" off, and an edit to a cited message turns it on | golden (extend §14:607) | protects=OV5-4 (K-6, V3); fails_when=the flag compares whole-thread fingerprints; why_new=§14:607 has only the edit case; seam=none; no_claim=Slack edit semantics (fixture) |
+| Opening a citation at an older component commit records availability only; the component's current observation stays at head | golden (extend §14:618) | protects=OV5-5 (W2, R2-3); fails_when=a pinned read installs a fingerprint; why_new=§14:618 delays head fetches only; seam=none; no_claim=none beyond protects |
+| A pair judged `not_suggested`, then the PR body gains DEC-n: the next catch-up suggests the link at High | golden (extend §14:614) | protects=OV5-6 (V12, R2-14); fails_when=the judged-on-version skip covers candidate PRs; why_new=§14:614 never edits the PR after judging; seam=none; no_claim=none beyond protects |
+| A push to the PR while its link is open: Confirm link with the old `prObservationId` returns 409 CHANGED and binds nothing | API (extend §14:613) | protects=OV5-7 (INV-29); fails_when=link review omits the PR observation; why_new=§14:613 changes only the decision; seam=none; no_claim=none beyond protects |
+| A merge with an unchanged head installs a new PR observation; the card reads "Affects main · merged" with no review re-opened | golden + Git fixture (extend §14:582) | protects=OV5-10 correction (OVC4); fails_when=PR state isn't stored or isn't in the fingerprint; why_new=§14:582 checks the diff, not the stored state; seam=none; no_claim=GitHub merge timing (fixture) |
+| Budget 1 and one thread that always fails: every other known thread is refreshed in turn, and the failing thread's items show "Evidence unavailable" | golden (extend §14:607) | protects=OV5-11 (V9 under W2); fails_when=rotation orders by `last_checked_at` alone; why_new=§14:607 has no failing thread; seam=none; no_claim=none beyond protects |
+| A link confirmed on A, then a non-material re-confirm A': the link stays Resolved for both personas, and counts don't change | golden + API (extend §14:615) | protects=OV5-12 (V5, OV-5); fails_when=the projection compares version IDs literally; why_new=§14:615 has no re-confirm; seam=none; no_claim=none beyond protects |
+| Invalid output twice gives a `failed` assessment; Retry with unchanged inputs calls `explain_impact` again and succeeds | golden (extend §14:616) | protects=OV5-13 (FR-IE-06); fails_when=stage 5 reuses a failed assessment; why_new=§14:616 starts from a ready assessment; seam=none; no_claim=model behavior (fixture) |
+
+Codex's verdict ("hold the WP0 contract freeze") agrees with this review's: every item is a documentation edit, and three need an owner choice (D3–D5).
+
+## Decision ledger (round 5)
+
+### W1: Where the cursor lands after a split Slack catch-up (W-1, reopens K1's cursor landing)
+Finding: W-1 (CRITICAL, 7/10, `docs/architecture/revised-design.md:205-211`, with `:243-245`, `:490`, `:606`; `docs/requirements-analysis.md:344`); reviewer Claude
+Plan baseline: K1 (round-4 D2 = A, line 2695): key = persona × task × window kind × since; "Any later run with the same key (Refresh or Retry) reads only the uncovered slices plus the slices up to its own upper bound. The cursor moves only when slices cover window_start through that run's upper bound, and lands on it." OV4-4 (line 2615): the continuation also records the read position inside a partly read slice. V6 proof (`revised-design.md:593`): "cursor at the last upper bound". DR3-3 footer (`:490`): "Nothing is skipped: your next catch-up starts from <date>." RA SM-6 (`requirements-analysis.md:344`): "to the run's start time … so activity from an outage period is never skipped".
+Runtime evidence: no code. Slack's `conversations.history` selects by parent timestamp (round-1 A3, line 63, checked against the Slack docs). Not probed live (E-1).
+Comparison grid:
+| Choice | Current | A | B | C |
+|---|---|---|---|---|
+| W1 cursor after coverage completed from a continuation | the completing run's own upper bound (K1) | the upper bound of the run that started the continuation | the completing run's own bound (unchanged) | unchanged until WP7/E-1 measure, W-1 unresolved |
+| Cursor after a single run with no continuation | that run's bound | unchanged | unchanged | unchanged |
+| K1 key, slice skipping, in-slice position (OV4-4), reading up to the run's own bound | approved | unchanged | unchanged | unchanged |
+| RA SM-6 "to the run's start time" | as written | new UD-25: "after a resumed catch-up, to the start time of the run that began it" | as written | as written |
+| DR3-3 footer "Nothing is skipped…" | as written | unchanged (now true) | dropped for page-cap Partials | unchanged |
+| §5/§10 text | as written | §5 stages 2 and 7, §10 page-cap row, INV-22 name the starting run's bound | §5 and §10 state the gap and point to Scan discussions | unchanged |
+| §14 proofs (`:593` V6, `:606` K1) | "cursor at the last upper bound" / "its own bound" | cursor at the starting run's bound, plus a new golden for a reply inside a finished slice | unchanged | unchanged |
+| V6 in-memory storage and restart rule; V9 budget; K2 copy | approved | unchanged | unchanged | unchanged |
+| W2 (evidence availability) | pending | pending | pending | pending |
+Question D1:
+D1 — After a split Slack catch-up, where should the window move to?
+Project/branch/task: docs/plan-review-rounds-3-4; round-5 check of revised-design.md §5 (K1 resume, your round-4 D2 answer).
+ELI10: When a Slack history is too long for one catch-up, CAAC reads it in time slices, remembers which slices it finished, and a later Refresh skips them (your round-4 D2 answer; revised-design.md:205-211). Slack lists threads by when they started, so a new reply on a thread that started in a finished slice shows up only if that slice is read again. The Refresh doesn't read it again, but it still moves the window to its own time (:243-245, :606), and the next catch-up only looks at threads with replies after that time. So that reply is never read, unless the thread is already a known decision. If the Refresh comes the next day, a whole day of replies is skipped.
+Stakes if we pick wrong: a decision agreed in a reply to an older thread never reaches the developer's catch-up, while the banner says "Nothing is skipped" (:490).
+Recommendation: A because it closes the gap with one stored bound, keeps K1's no-livelock reading and fresh cards, and makes the "Nothing is skipped" banner and SM-6 true.
+Completeness: A=9/10, B=5/10, C=4/10
+Pros / cons:
+A) Move to first run's bound (recommended)
+  ✅ No reply is skipped: the next catch-up re-reads from the time the first split run started
+  ✅ K1's key, slice skipping and fresh cards stay as approved, so long histories still finish
+  ❌ RA SM-6 needs UD-25, and the next catch-up re-reads a little more history (human: ~1h / CC: ~10min)
+B) Keep K1, document the gap
+  ✅ No change to K1, RA SM-6 or the two approved §14 cursor proofs
+  ✅ "Scan discussions" can still recover a missed reply when someone runs it
+  ❌ A known silent miss, and the "Nothing is skipped" footer goes for split runs (human: ~30min / CC: ~5min)
+C) Measure the page cap first
+  ✅ WP7 fixtures and the E-1 sandbox show whether any study history ever needs two runs
+  ✅ If none does, the gap never occurs in the study and no text changes now
+  ❌ The unsafe cursor rule stays in the contracts WP0 freezes, and live data can still trip it
+Net: A spends one bound and a little re-reading to keep the "nothing skipped" promise; B keeps the text and accepts a silent miss.
+Header: Resume cursor
+Options:
+A) Move to first run's bound (recommended)
+The continuation also keeps the upper bound of the run that started it. Refresh and Retry with the same key still read only what's left plus newer slices up to their own bound (K1 and OV4-4 unchanged), so long histories finish and cards stay fresh. When a run completes the window from a continuation, the cursor moves to the starting run's bound, not its own; with no continuation nothing changes. The next catch-up then reads replies posted since that time on threads in already-read slices. Doc edits: §5 stages 2 and 7, §10 page-cap row, INV-22, §14:593 and :606 (cursor at the starting run's bound), and RA SM-6 via new UD-25 ("after a resumed catch-up, to the start time of the run that began it"). New proof: a reply posted between the Partial run and the Refresh, on a thread in an already-read slice that isn't a known decision, appears in the next catch-up. Risk: low; the next catch-up re-reads a little more history. (human: ~1h / CC: ~10min)
+B) Keep K1, document the gap
+The cursor still lands on the completing run's own bound. §5 and §10 state that replies posted between a Partial run and its Refresh, on threads in already-read slices that aren't known decisions or PR-referenced, can be missed until someone runs Scan discussions. DR3-3's footer "Nothing is skipped: your next catch-up starts from <date>." is dropped for page-cap Partials. RA SM-6 and the §14 proofs stay as written. Risk: a silent miss on long histories that someone must remember. (human: ~30min / CC: ~5min)
+C) Measure the page cap first
+Keep the current text and list W-1 as unresolved. During WP7 and E-1, count history pages for (since − 30 days → now) in the reference fixtures and the sandbox channel against the per-run cap, then choose A or B. No other rule changes. Risk: WP0 may freeze the current rule before the count exists.
+
+State: approved
+Actual answer: A) Move to first run's bound (round-5 D1, answered 2026-11-29)
+Accepted scope: The in-memory continuation also keeps the upper bound of the run that started it. Refresh and Retry with the same key still read only what's left plus newer slices up to their own bound (K1 key, slice skipping and OV4-4 in-slice position unchanged). When a run completes the window from a continuation, the cursor moves to the starting run's bound, not its own; a run with no continuation is unchanged. DR3-3's footer, V6's in-memory storage and restart rule, V9's budget and K2's copy are unchanged. Doc edits: revised-design.md §5 stages 2 and 7, §10 page-cap row, INV-22, §14:593 and :606 (cursor at the starting run's bound); RA SM-6 via new UD-25 ("after a resumed catch-up, to the start time of the run that began it"), recorded in RA v1.6 §11.4 and revised-design.md §15. Required proof: a reply posted between the Partial run and the Refresh, on a thread in an already-read slice that isn't a known decision, appears in the next catch-up (golden, extends §14:606).
+History: reopens K1's cursor landing (round-4 D2 = A, line 2695). Reason: a risk round 4 didn't consider. K1's options were compared on livelock and freshness only; neither option text covered replies to roots in already-read slices. Round-4 option B (reuse the stopped run's bound) would not have had this gap; option A here keeps K1-A's reading and takes K1-B's cursor landing. K1's key, slice skipping and in-slice position (OV4-4) are not reopened.
+
+### W2: Where last-known evidence availability is stored (W-2)
+Finding: W-2 (INFORMATIONAL, 8/10, `docs/architecture/revised-design.md:370`, with `:89`, `:101`, `:150`, `:152`, `:153`, `:155`, `:587`, `:617`); reviewer Claude
+Plan baseline: C9 (round 1, line 498): "Confirm uses the last-known availability within the TTL". V1-C (round-3 D1, line 1597): no item type resolves while evidence is unavailable. OV4-10 and OV4-14 (round-4 corrections, lines 2621, 2625; applied at `revised-design.md:367`, `:370`): every resolving command and Undo re-check availability within the TTL with zero source calls; past the TTL, availability counts as unavailable. Schema: `review_item.evidence_status` only (`:155`). Dependency rule: commands → store, rules (`:101`).
+Runtime evidence: no code. The gap is read from the documents: no stored input exists for links and decision statuses, and none records the age of an impact's availability.
+Comparison grid:
+| Choice | Current | A | B | C |
+|---|---|---|---|---|
+| W2 where last-known availability and its time live | `review_item.evidence_status` (impacts, no time); nothing for links or decisions | per subject: `source_observation.last_checked_at` (exists) + new `last_failed_at`, both written by `installObservation` | per item: `evidence_status` + `evidence_checked_at` on `review_item`, `decision` and `pr_link` | unchanged |
+| Who computes an item's availability | unspecified | one pure `rules/` function over the subjects the item's evidence cites; item DTOs (`allowedActions`) and commands both use it | the stored item columns | the UI only |
+| `review_item.evidence_status` | stored | dropped (derived instead) | kept, gains `evidence_checked_at` | kept |
+| Command re-check (OV4-10, OV4-14) | stated, with no input | enforced from the derivation | enforced from the item columns | narrowed to the reviewed version; availability enforced in the UI only; §14:587 and :617 narrow to impacts |
+| Pipeline command list (§14:591) | `installObservation` is the only extra command | unchanged (it also records failed fetches) | gains a fan-out command that updates every item citing a fetched subject | unchanged |
+| W1 (D1 = A) resume cursor | approved | unchanged | unchanged | unchanged |
+Question D2:
+D2 — Where should CAAC remember whether a review item's evidence could be fetched?
+Project/branch/task: docs/plan-review-rounds-3-4; round-5 check of revised-design.md §9 item 9 (OV4-10, OV4-14).
+ELI10: Round 4 said every review action (Confirm, Reject, Set status and the others) must re-check on the server that the evidence was reachable recently, so nobody resolves something whose evidence they couldn't see (revised-design.md:370). But the server code that saves actions can only read the database (:101), and the database records evidence status only for personal impact items, with no time (:155). For links and decision statuses nothing is recorded, and the in-memory cache that holds fetched content isn't reachable from that code. So the server can't do the check it promises, and the "API and UI offer identical actions" test (:587, :617) can't pass.
+Stakes if we pick wrong: a teammate can confirm a link or set a decision status through the API while its evidence is unreachable, which FR-RV-06 forbids, and the UI and API disagree about which buttons work.
+Recommendation: A because it gives availability one owner per source, adds one column and no table, and the UI and the server compute it with the same function.
+Completeness: A=9/10, B=8/10, C=4/10
+Pros / cons:
+A) Store outcome per subject (recommended)
+  ✅ One record per Slack thread, PR or component: a failed fetch marks every item that cites it at once
+  ✅ The UI's buttons and the server's check come from one rules function, so they can't drift apart
+  ❌ One new column, and review_item.evidence_status is replaced by the derived value (human: ~2h / CC: ~15min)
+B) Store status per item
+  ✅ Each item row says directly whether its evidence was reachable and when it was last checked
+  ✅ Follows the pattern review_item already uses, extended to links and decisions
+  ❌ Five columns and a fan-out write to every item citing a source on each fetch (human: ~3h / CC: ~20min)
+C) Enforce in the UI only
+  ✅ No schema change; the server keeps checking only the version that was reviewed
+  ✅ The UI still disables the buttons while evidence is unavailable
+  ❌ Undoes OV4-10 and OV4-14 for links and decisions: the API accepts what the UI blocks
+Net: A and B both make the promised check real; A keeps one owner per source, B spreads the state across items.
+Header: Evidence state
+Options:
+A) Store outcome per subject (recommended)
+`installObservation` records every fetch outcome on the subject's current `source_observation`: a success sets `last_checked_at` (as now); a failed fetch sets a new `last_failed_at` and changes nothing else. A pure `rules/` function derives an item's availability from the subjects its evidence cites: unavailable if any cited subject's `last_failed_at` is later than its `last_checked_at`; expired if its `last_checked_at` is older than the TTL; otherwise available. Item DTOs (`allowedActions`) and every resolving command and Undo use that function, with zero source calls. `review_item.evidence_status` is dropped. `installObservation` stays the only extra pipeline command. Doc edits: §4 (`source_observation`, `review_item`), §9 item 9, §12 INV-26, §14:587 and :617. Proof: a failed fetch of the PR behind a link makes Confirm link refused with zero source calls, and the DTO and the command agree for every item type and evidence state. Risk: low; maintenance is one function. (human: ~2h / CC: ~15min)
+B) Store status per item
+`review_item` gains `evidence_checked_at`; `decision` and `pr_link` gain `evidence_status` and `evidence_checked_at`. Every fetch updates each item that cites the fetched subject, through a new named pipeline command. Commands re-check those columns with zero source calls; item DTOs read the same columns. Doc edits: §4, §3 dependency rule, §9 item 9, §12 INV-26, §14:587, :591 and :617. Proof: as in A, plus the fan-out updates every citing item. Risk: a missed fan-out leaves one item stale. (human: ~3h / CC: ~20min)
+C) Enforce in the UI only
+Commands re-check only the reviewed version; the UI disables resolving actions from the evidence panel's own fetch. §9 item 9 bullet 4, INV-26 and §14:587 and :617 narrow to impacts (which keep `review_item.evidence_status`). Risk: the API accepts resolutions the UI blocks for links and decisions.
+
+State: approved
+Actual answer: A) Store outcome per subject (round-5 D2, answered 2026-11-29)
+Accepted scope: `installObservation` records every fetch outcome on the subject's current `source_observation`: a success sets `last_checked_at` (as now); a failed fetch sets a new `last_failed_at` and changes nothing else. A pure `rules/` function derives an item's availability from the subjects its evidence cites: unavailable if any cited subject's `last_failed_at` is later than its `last_checked_at`; expired if its `last_checked_at` is older than the TTL; otherwise available. Item DTOs (`allowedActions`) and every resolving command and Undo use that function, with zero source calls. `review_item.evidence_status` is dropped. `installObservation` stays the only extra pipeline command. W1 (D1 = A) is unchanged. Doc edits: revised-design.md §4 (`source_observation`, `review_item`), §9 item 9, §12 INV-26, §14:587 and :617. Required proof: a failed fetch of the PR behind a link makes Confirm link refused with zero source calls, and the DTO and the command agree for every item type and evidence state (API + component, extends §14:587 and :617).
+History: none
+
+### W3: GitHub reads for shared items outside the viewer's tasks (OV5-8)
+Finding: OV5-8 (High per Codex; Claude 7/10, `docs/requirements-analysis.md:569`, `:174`; `docs/architecture/revised-design.md:340`, `:367`); reviewer Codex, verified by Claude
+Plan baseline: UD-24 (round-4 D5 = A, line 2848): "in the whitelisted repo only, CAAC may also re-read PRs that already have a stored assessment or link for the persona's tasks". FR-RV-10 (`requirements-analysis.md:174`): decision statuses and link confirmations are shared across the team. R2-11 (`revised-design.md:340`): shared objects are team-visible.
+Runtime evidence: no code. Links aren't task-scoped (`pr_link` has no task, `revised-design.md:152`), so "a link for the persona's tasks" has no defined meaning; a teammate without a related task can open a shared link whose PR is outside their window.
+Comparison grid:
+| Choice | Current | A Apply | B Keep | C Investigate | D Defer |
+|---|---|---|---|---|---|
+| W3 out-of-window PR reads for shared items | UD-24: PRs with a stored assessment or link "for the persona's tasks" | new UD-26: any PR in the whitelisted repo with a stored assessment or link, for any persona who can see the item | as written: for a persona with no task whose components the PR touches, an out-of-window shared link's PR isn't re-read; after the TTL it shows "Evidence unavailable" for that persona | as written until WP7 counts such links in the reference scenario | as written, listed unresolved |
+| What the model receives (NFR-PR-01's last sentence) | current analysis context only | unchanged | unchanged | unchanged | unchanged |
+| Whitelist guard (FR-SRC-03) | one repo, allowlisted channels | unchanged | unchanged | unchanged | unchanged |
+| W1 (D1 = A), W2 (D2 = A) and the round-5 corrections | approved | unchanged | unchanged | unchanged | unchanged |
+| W4 (OV5-9), W5 (OV5-10) | pending | pending | pending | pending | pending |
+Question D3:
+D3 — May any teammate refresh a shared link's PR evidence, even outside their own tasks? (Codex finding 8)
+Project/branch/task: docs/plan-review-rounds-3-4; round-5 outside voice, finding OV5-8 on UD-24 (requirements-analysis.md:569).
+ELI10: Decisions and links are shared with the whole team (FR-RV-10), so a teammate can open a link that has nothing to do with their own tasks. Your UD-24 lets CAAC re-read an older PR outside the window only "for the persona's tasks" (requirements-analysis.md:569). Once that link's evidence goes stale (past the TTL), refreshing the PR for such a teammate falls outside UD-24, so the link stays "Evidence unavailable" for them and they can't confirm or reject it. Links aren't tied to tasks at all, so "a link for the persona's tasks" has no clear meaning either.
+Stakes if we pick wrong: either teammates can't act on shared links outside their tasks, or CAAC reads PRs beyond what the privacy requirement allows.
+Recommendation: A because links are shared by design, the read stays inside the one whitelisted repo and PRs CAAC already tracks, and the model input is unchanged.
+Completeness: A=9/10, B=6/10, C=5/10, D=4/10
+Pros / cons:
+A) Apply this change (recommended)
+  ✅ Any teammate who can see a shared link can refresh and resolve it, as FR-RV-10's team sharing implies
+  ✅ Still bounded: one whitelisted repo, and only PRs that already have an assessment or a link
+  ❌ One more UD and a team-wide read scope to state in the paper's privacy section (human: ~30min / CC: ~5min)
+B) Keep this row's current value
+  ✅ UD-24 stays exactly as approved, scoped to the persona's own tasks
+  ✅ Fewer GitHub reads for teammates looking outside their tasks
+  ❌ Shared links outside a viewer's tasks go "Evidence unavailable" after the TTL, and that viewer can't resolve them
+C) Investigate before choosing
+  ✅ WP7's reference scenario shows whether any study persona reviews a link outside its tasks
+  ✅ If none does, the wording can wait without affecting the study
+  ❌ The source guard WP0 freezes would encode an undefined phrase ("a link for the persona's tasks")
+D) Defer this proposed change only
+  ✅ Keeps this review moving; the conflict is listed as unresolved
+  ✅ Every other approved rule stays as it is
+  ❌ Someone must reopen it before WP1 builds the source guard
+Net: A matches team-shared links with a bounded read; B keeps UD-24's wording and leaves some shared links unresolvable.
+Header: Shared reads
+Options:
+A) Apply this change (recommended)
+New UD-26 widens UD-24: in the whitelisted repo only, CAAC may re-read any PR that already has a stored assessment or link (PR object, files patch, the contract and the mapped component files at head), for any persona who can see the item, so whoever reviews shared evidence can refresh it. What the model receives is unchanged. Recorded in RA v1.6 (§11.4 UD-26, NFR-PR-01) and revised-design.md §15 and §20 (NFR-PR-01 row). Proof: a teammate with no related task refreshes an expired shared link's PR evidence and can then resolve it (API, extends §14:617). (human: ~30min / CC: ~5min)
+B) Keep this row's current value
+UD-24 stays as written. For a persona with no task whose components the PR touches, an out-of-window shared link's PR evidence isn't re-read; after the TTL it shows "Evidence unavailable" for that persona and its resolving actions stay disabled. §9 item 9 and §13.3 say so. (human: ~30min / CC: ~5min)
+C) Investigate before choosing
+Keep both texts. During WP7, count the shared links in the reference scenario that a study persona would review outside its own tasks, then choose A or B. No other rule changes.
+D) Defer this proposed change only
+Keep both texts and list OV5-8 as an unresolved decision in the report. No other rule changes.
+
+State: approved
+Actual answer: A) Apply this change (round-5 D3, answered 2026-11-29)
+Accepted scope: New UD-26 widens UD-24: in the whitelisted repo only, CAAC may re-read any PR that already has a stored assessment or link (PR object, files patch, the contract and the mapped component files at head), for any persona who can see the item, so whoever reviews shared evidence can refresh it. What the model receives is unchanged; the whitelist guard is unchanged. Recorded in RA v1.6 (§11.4 UD-26, NFR-PR-01) and revised-design.md §15 and §20 (NFR-PR-01 row). Required proof: a teammate with no related task refreshes an expired shared link's PR evidence and can then resolve it (API, extends §14:617).
+History: none
+
+### W4: How a changed reading shows a human status other than Confirmed (OV5-9)
+Finding: OV5-9 (High per Codex; Claude 8/10, `docs/architecture/revised-design.md:150`, `:539`, `:488`, `:493`; `docs/requirements-analysis.md:150`); reviewer Codex, verified by Claude. Pre-existing since round 3 (V-15 bound every human status to a version; V4 and DR3-6 specified only the Confirmed case).
+Plan baseline: `revised-design.md:150` "Changed since confirmed" = the current version is materially newer than the human one, for any human status. DR3-1 (`:488`) and DR3-6 (`:493`) and §13.3 (`:539`): "✓ Confirmed reading ("Confirmed by <name> · <date>")" and the amber notice "The thread changed after <name> confirmed it." UD-19 and SM-1 (`requirements-analysis.md:294`, `:564`) define the flag for Confirmed only. FR-DL-03 (`:150`): "Confirmed" appears only after a member verifies it.
+Runtime evidence: no code. Read from the documents: a decision marked Unresolved on A with a materially newer B gets the Confirmed flag and heading.
+Comparison grid:
+| Choice | Current | A Apply | B Keep | C Investigate | D Defer |
+|---|---|---|---|---|---|
+| W4 flag when the human status isn't Confirmed | "Changed since confirmed" for any human status | "Changed since reviewed — needs review" | unchanged | unchanged until /plan-design-review | unchanged, listed unresolved |
+| Earlier-reading heading and attribution | "✓ Confirmed reading (Confirmed by <name> · <date>)" for any status | the actual status: "Marked unresolved by <name> · <date>", "Marked not a decision by …", "Marked superseded by DEC-y by …"; Confirmed unchanged | unchanged | unchanged | unchanged |
+| Amber notice | "The thread changed after <name> confirmed it." | for statuses other than Confirmed: "The thread changed after <name> reviewed it. Review the new reading." | unchanged | unchanged | unchanged |
+| Confirmed case (UD-19, SM-1, DR3-1, DR3-6, approved mockup) | approved | unchanged | unchanged | unchanged | unchanged |
+| Queue membership (B is AI-inferred, so already queued) | in the shared queue | unchanged | unchanged | unchanged | unchanged |
+| RA | SM-1 and UD-19 cover Confirmed only | unchanged | unchanged | unchanged | unchanged |
+| W1, W2, W3 and the round-5 corrections | approved | unchanged | unchanged | unchanged | unchanged |
+| W5 (OV5-10) | pending | pending | pending | pending | pending |
+Question D4:
+D4 — When a decision someone marked Unresolved or Not a decision gets a new reading, what should the screen say? (Codex finding 9)
+Project/branch/task: docs/plan-review-rounds-3-4; round-5 outside voice, finding OV5-9 on revised-design.md §4 and §13 (DR3-1, DR3-6).
+ELI10: Every human status (Confirmed, Unresolved, Not a decision, Superseded) is tied to the exact reading the person saw. When the AI later reads the thread materially differently, the design flags it "Changed since confirmed" and shows the old reading under "✓ Confirmed reading · Confirmed by <name>" (revised-design.md:150, :539), whatever the person actually chose. So someone who marked a thread Unresolved would be shown as having confirmed it, which FR-DL-03 forbids ("Confirmed" appears only after a member verifies it).
+Stakes if we pick wrong: the app credits a teammate with a confirmation they never made, on a screen the study uses to measure trust.
+Recommendation: A because it shows what the person actually did, keeps the approved Confirmed design unchanged, and adds one flag string.
+Completeness: A=9/10, B=3/10, C=5/10, D=4/10
+Pros / cons:
+A) Apply this change (recommended)
+  ✅ The earlier reading always shows the status the person actually chose, with their name and date
+  ✅ The Confirmed case, UD-19 and the round-3 mockup stay exactly as approved
+  ❌ One new flag string and three section headings in shared/vocabulary, plus a §14 case (human: ~30min / CC: ~5min)
+B) Keep this row's current value
+  ✅ No new copy: one flag and one section heading for every human status
+  ✅ Nothing changes in §13 or in shared/vocabulary
+  ❌ A person who marked a thread Unresolved is shown as "Confirmed by" them, against FR-DL-03
+C) Investigate before choosing
+  ✅ A designer can settle the copy with the other changed-reading states in the next /plan-design-review
+  ✅ No UI copy is decided inside an eng review
+  ❌ WP6 can't finish the changed-reading screen, and the wrong label stays in the spec until then
+D) Defer this proposed change only
+  ✅ Keeps this review moving; the gap is listed as unresolved
+  ✅ Every other approved rule stays as it is
+  ❌ Someone must reopen it before WP6 builds the decision detail
+Net: A shows each reviewer's real choice with one extra string; B keeps one label and misattributes confirmations.
+Header: Reading label
+Options:
+A) Apply this change (recommended)
+The flag and the earlier-reading section follow the stored human status. Confirmed keeps "Changed since confirmed — needs review", "✓ Confirmed reading" and its amber notice, as approved. For Unresolved, Not a decision and Superseded, a materially newer version shows "Changed since reviewed — needs review"; the earlier reading is headed by the actual status ("Marked unresolved by <name> · <date>", "Marked not a decision by <name> · <date>", "Marked superseded by DEC-y by <name> · <date>"), and the amber notice reads "The thread changed after <name> reviewed it. Review the new reading." DR3-1's Status cell stacks the actual status chip over the flag. RA is unchanged. Doc edits: §4 `decision` row, §13.1 DR3-1 and DR3-6, §13.3 changed-reading row. Proof: mark A Unresolved, then a material B arrives: the detail and the Status cell show "Marked unresolved by <name>" and "Changed since reviewed", never "Confirmed" (golden + component, extends §14:590 and :605). (human: ~30min / CC: ~5min)
+B) Keep this row's current value
+Keep "Changed since confirmed" and the "✓ Confirmed reading" section for every human status. No copy changes. The spec still shows a non-Confirmed reviewer as "Confirmed by" them.
+C) Investigate before choosing
+Record the non-Confirmed changed-reading copy as an open item for the next /plan-design-review. No copy changes now.
+D) Defer this proposed change only
+Keep the current text and list OV5-9 as an unresolved decision in the report. No other rule changes.
+
+State: approved
+Actual answer: A) Apply this change (round-5 D4, answered 2026-11-29)
+Accepted scope: The flag and the earlier-reading section follow the stored human status. Confirmed keeps "Changed since confirmed — needs review", "✓ Confirmed reading" and its amber notice, as approved. For Unresolved, Not a decision and Superseded, a materially newer version shows "Changed since reviewed — needs review"; the earlier reading is headed by the actual status ("Marked unresolved by <name> · <date>", "Marked not a decision by <name> · <date>", "Marked superseded by DEC-y by <name> · <date>"), and the amber notice reads "The thread changed after <name> reviewed it. Review the new reading." DR3-1's Status cell stacks the actual status chip over the flag. Queue membership and RA are unchanged. Doc edits: revised-design.md §4 `decision` row, §13.1 DR3-1 and DR3-6, §13.3 changed-reading row. Required proof: mark A Unresolved, then a material B arrives: the detail and the Status cell show "Marked unresolved by <name>" and "Changed since reviewed", never "Confirmed" (golden + component, extends §14:590 and :605).
+History: none
+
+### W5: What an explanation may say about PR state when it is reused after a merge (OV5-10)
+Finding: OV5-10 (High per Codex; Claude 8/10, `docs/architecture/proposal-claude.md:341`, `docs/architecture/revised-design.md:223`, `:284`); reviewer Codex, verified by Claude
+Plan baseline: PC §4.6 `explain_impact` (`proposal-claude.md:341`, normative per `revised-design.md:298`): input "The endpoint; PR metadata and state; verified changed elements; citations …; the rule classification"; validation "Must not contradict the classification". Classification and the PR-state label are derived at read time (OVC4, `revised-design.md:284`). Stage 5 (OV4-9, `:223-225`): a fact-key, prompt-version and model match reuses the explanation. The fact key excludes PR state (UD-9).
+Runtime evidence: no code. Read from the documents: a merge changes the derived classification (Potentially breaking → Breaking) but not the fact key, so the explanation written for the open PR is reused.
+Comparison grid:
+| Choice | Current | A Apply | B Keep | C Investigate | D Defer |
+|---|---|---|---|---|---|
+| W5 `explain_impact` input | PR metadata **and state**, …, the rule classification (PC §4.6) | drops the PR state and the classification; the prose explains the change and the component's use only | unchanged | unchanged until E-5 compares A with regenerating when the classification changes | unchanged, listed unresolved |
+| Explanation validation | "Must not contradict the classification" | "Must not state a PR state or a classification" (both render from derived labels) | unchanged | unchanged | unchanged |
+| LLM calls on a merge | none (reuse) | none (reuse) | none (reuse) | none until decided | none |
+| PR state stored on the PR observation (OV5-10 correction) | accepted correction | unchanged | unchanged | unchanged | unchanged |
+| Fact key, review re-queue (UD-9, OV4-9) | approved | unchanged | unchanged | unchanged | unchanged |
+| W1–W4 and the round-5 corrections | approved | unchanged | unchanged | unchanged | unchanged |
+Question D5:
+D5 — Should impact explanations avoid mentioning whether the PR is open or merged? (Codex finding 10)
+Project/branch/task: docs/plan-review-rounds-3-4; round-5 outside voice, finding OV5-10 on revised-design.md §5 stage 5 and PC §4.6.
+ELI10: The AI writes each impact explanation from the PR's details, including whether it's open or merged and the rule classification (proposal-claude.md:341). When the PR is later merged without new commits, nothing the explanation was built from changes, so CAAC reuses it (revised-design.md:223), while the card's label switches to "Affects main · merged" and Breaking (:284). The reused text can then still say the PR is open or only "potentially breaking", right under a label saying it's merged and breaking. The alternative to A is to rewrite the explanation whenever the classification changes, which costs an AI call per merge.
+Stakes if we pick wrong: a developer reads an explanation that contradicts the label above it, on the card the study uses to measure trust in AI explanations.
+Recommendation: A because the labels already carry the PR state, so state-free prose can't go stale, and it adds no AI calls.
+Completeness: A=9/10, B=4/10, C=6/10, D=4/10
+Pros / cons:
+A) Apply this change (recommended)
+  ✅ The explanation can never contradict the PR-state label or classification, because it never states them
+  ✅ No extra AI calls or stored fields when a PR merges
+  ❌ Explanations can't say "once merged, this breaks…"; that meaning moves to the labels (human: ~30min / CC: ~5min)
+B) Keep this row's current value
+  ✅ Explanations can mention the PR's state and classification in their own words
+  ✅ No change to PC §4.6's input or validation
+  ❌ After a merge the reused text can say "open" or "potentially breaking" under a merged, Breaking label
+C) Investigate before choosing
+  ✅ E-5's grounding runs can compare state-free prose with rewriting on a classification change
+  ✅ The choice then rests on measured explanation quality
+  ❌ The explain_impact schema WP3 builds stays contradictory until E-5 runs in Increment 2
+D) Defer this proposed change only
+  ✅ Keeps this review moving; the gap is listed as unresolved
+  ✅ Every other approved rule stays as it is
+  ❌ Someone must reopen it before WP3 freezes the explain_impact schema
+Net: A removes the contradiction by construction at no cost; B keeps richer prose that can go stale.
+Header: Explanation
+Options:
+A) Apply this change (recommended)
+`explain_impact` input drops the PR state and the rule classification (amends PC §4.6's input row); the explanation describes the changed elements and how the component uses them. Validation replaces "Must not contradict the classification" with "Must not state a PR state or a classification". The PR-state label and the classification, both derived at read time, carry that meaning. Reuse after a merge needs no AI call. Doc edits: revised-design.md §7 `explain_impact` row and §5 stage 5. Proof: merge with an unchanged head: the explanation is reused and contains no PR-state or classification words, under "Affects main · merged" (golden, extends §14:616); E-5's grounding inputs follow the new input. (human: ~30min / CC: ~5min)
+B) Keep this row's current value
+PC §4.6's input and validation stay. After a merge with no new commit, the reused explanation can mention the open state or the old classification under the new labels.
+C) Investigate before choosing
+Keep the current text. During E-5, compare state-free prose with regenerating the explanation when its read-time classification differs from the one it was written for (storing that classification on the assessment, no review re-opened), then choose. No other rule changes.
+D) Defer this proposed change only
+Keep the current text and list OV5-10 as an unresolved decision in the report. No other rule changes.
+
+State: approved
+Actual answer: A) Apply this change (round-5 D5, answered 2026-11-29)
+Accepted scope: `explain_impact` input drops the PR state and the rule classification (amends PC §4.6's input row); the explanation describes the changed elements and how the component uses them. Validation replaces "Must not contradict the classification" with "Must not state a PR state or a classification". The PR-state label and the classification, both derived at read time, carry that meaning; reuse after a merge needs no AI call. The OV5-10 correction (PR state stored on the PR observation), the fact key and UD-9/OV4-9 are unchanged. Doc edits: revised-design.md §7 `explain_impact` row and §5 stage 5. Required proof: merge with an unchanged head: the explanation is reused and contains no PR-state or classification words, under "Affects main · merged" (golden, extends §14:616); E-5's grounding inputs follow the new input.
+History: none
+
+### TODO-R5: Apply the round-5 corrections to revised-design.md and RA v1.6
+Finding: all accepted round-5 items: W1–W5 (D1–D5), the factual corrections W-3 and W-5…W-8, and the Codex corrections OV5-2…7 and 10…13; reviewer Claude (Codex for OV5-n)
+Plan baseline: none (new follow-up). `revised-design.md` (file sha256 `31d2f9a64888d5ed…`) and RA v1.5 (`f29aa4e3fb54dcc7…`) are unchanged by this review.
+Runtime evidence: none needed (documents only)
+- **What:** edit `revised-design.md` §1 (Window, Evidence rows), §4 (`source_observation`: `last_failed_at`, `message_digests_json`, PR state; `review_item` without `evidence_status`; `decision` flag per W4; `pr_link` note per W-3; queue table per OV5-12), §5 (stage 2: W1 cursor, OV5-2 continuation validity, OV5-11 rotation; stage 5: OV5-13, W5; stage 6: W-3, OV5-6; stage 7 cursor), §7 (`explain_impact`, W5), §8 (evidence DTO per W-6; link route `prObservationId` per OV5-7), §9 items 4 (OV5-5) and 9 (W2, OV5-3), §10 (W-5 row, page-cap row per W1), §12 (INV-22, INV-26, INV-29), §13.1 DR3-1 and DR3-6 and §13.3 (W4), §14 (every round-5 required-proof row), §15 (UD-19 text per W-8, UD-25, UD-26), §20 (NFR-PR-01, FR-DL-09 and the other rows the corrections touch), §23 (W-7) and a new §24 (round-5 table); and RA v1.6: header, SM-6 (UD-25), NFR-PR-01 (UD-26), §11.4 UD-19 text (W-8), UD-25, UD-26. Exactly as the round-5 accepted scopes and correction texts above state.
+- **Why:** until then the design, RA and this record disagree again, and WP0 would freeze a cursor that skips Slack replies, commands with no stored availability to check, a screen that credits confirmations nobody made, and a Retry that reuses its own failure.
+- **Pros:** one consistent source of truth before WP0.
+- **Cons:** about 40 edits across two documents plus one careful re-read (human: ~3h / CC: ~30min).
+- **Context:** this section lists every edit with file:line receipts. Order: the ledger's accepted scopes (W1–W5), then W-3 and W-5…W-8, then the Codex table (OV5-n). The test additions are in Section 3's and the outside voice's "Required proof" tables and `~/.gstack/projects/Final_Project/karthikeyank-docs-plan-review-rounds-3-4-eng-review-test-plan-20261129-074539.md`. Re-run the 118-ID check and grep for stale wording (the round-4 edit missed §10's known-thread row) after the edit.
+- **Depends on / blocked by:** nothing; it blocks WP0.
+Comparison grid:
+| Choice | Current | A | B | C |
+|---|---|---|---|---|
+| Round-5 documentation edit | recorded only in this file | TODO-R5 added to TODOS.md; no edit now | no TODO, no edit | recorded as Implementation Task T1, applied only when the owner says so; no TODOS.md entry |
+| W1–W5 accepted scopes and the corrections | approved | unchanged | unchanged | unchanged |
+Question D6:
+D6 — How should the round-5 corrections reach revised-design.md and the requirements?
+Project/branch/task: docs/plan-review-rounds-3-4; round-5 follow-up TODO-R5.
+ELI10: You approved five decisions (D1–D5) and about 15 factual corrections, from this review and from Codex, but they live only in this review record. revised-design.md and RA still say the old things, so a build lane would rebuild the skipped Slack replies, the unenforceable evidence check and the false "Confirmed by" label. This choice decides whether that edit is tracked for later, skipped, or made the next step.
+Stakes if we pick wrong: WP0 freezes contracts from documents that contradict their own review, or the edit is forgotten after this session.
+Recommendation: A because the edit must happen before WP0, and a TODOS.md entry survives session clears, the way TODO-R3 and TODO-R4 did.
+Note: options differ in kind, not coverage — no completeness score.
+Pros / cons:
+A) Add to TODOS.md (recommended)
+  ✅ A durable reminder that survives /clear and new sessions, as TODO-R3 and TODO-R4 did
+  ✅ You can read this record first and schedule the edit (human: ~3h / CC: ~30min when applied)
+  ❌ The design stays inconsistent until someone picks the TODO up
+B) Skip — not valuable enough
+  ✅ No more document churn today
+  ✅ This record still holds every decision and correction
+  ❌ Builders read two contradicting sources, and the bugs come back
+C) Make it the next step
+  ✅ The design and RA become consistent before anything else happens
+  ✅ Every edit is already specified, so applying it is mechanical
+  ❌ Nothing is written to TODOS.md, so a session clear before you apply it loses the reminder
+Net: A and C both get the edit done before WP0; A keeps a durable reminder.
+Header: Apply edits
+Options:
+A) Add to TODOS.md (recommended)
+Add TODO-R5 to TODOS.md with What/Why/Pros/Cons/Context/Depends-on as above. No edit to revised-design.md or RA now.
+B) Skip — not valuable enough
+No TODO and no edit. This review record is the only place the round-5 decisions and corrections live.
+C) Make it the next step
+Record the documentation edit as accepted scope and Implementation Task T1 (P1, blocks WP0). It happens only when you say to apply it; no TODOS.md entry, no code, commit or push.
+
+State: approved
+Actual answer: A) Add to TODOS.md (round-5 D6, answered 2026-11-29)
+Accepted scope: TODO-R5 added to TODOS.md with What/Why/Pros/Cons/Context/Depends-on as above. No edit to revised-design.md or RA in this review.
+History: none
+
+Approval readiness: PASS. Checked W1 (D1 = A), W2 (D2 = A), W3 (D3 = A), W4 (D4 = A), W5 (D5 = A) and TODO-R5 (D6 = A), all answered 2026-11-29 in this session. The factual corrections W-3, W-5, W-6, W-7 and W-8 and the Codex corrections OV5-2…OV5-7 and OV5-10…OV5-13 change no approved behavior: each restores or completes an approved requirement or decision (INV-03/K3/V5, OV4-2/OV4-3, OV4-14 with W2, the round-4 record, OV-5a, K1/OV-7, W2/FR-RV-06, K-6/V3/C5, W2/R2-3, V12/R2-14, INV-29/OV4-1, OVC4, V9 with W2, V5/OV-5, FR-IE-06), as each row states. OV5-1 was rejected (UD-17's approved bound). W-9 is a note with no change.
+
+## Round 5 review outputs
+
+### NOT in scope
+- **Editing `revised-design.md` and RA.** Tracked as TODO-R5 (D6 = A). Both are unchanged by this review.
+- **OV5-1 (replies to roots that fall out of the 30-day lookback).** Rejected: UD-17's approved bound applies with or without a split catch-up.
+- **W-4 (reset vs the in-memory continuation).** Suppressed at 4/10 (appendix); it matters only if the fixture clock is frozen and a fixture history exceeds the page cap.
+- **Live probes.** E-1 (Slack's parent-timestamp selection, page counts) and E-8 need the sandbox workspace and the demo-target repo; creating the repo needs owner approval (CON-05).
+- **Implementation and tests.** Plan phase only; the tests are specified, not written.
+
+### What already exists
+- `docs/requirements-analysis.md` v1.5, `docs/architecture/revised-design.md` (target), both proposals, the round 1–4 records above, and the round-3 and round-4 test plans.
+- **Reuse:** W2 reuses `source_observation` (one new column, `last_failed_at`) instead of adding availability columns to three item tables; OV5-4 adds `message_digests_json` to the same table; OV5-10's PR state lives on the PR observation; W-3 and OV5-6 reuse `pr_link`; W1 reuses the in-memory continuation. No new table, module or dependency.
+- This review changed only this file and `TODOS.md`, plus the test-plan artifact under `~/.gstack/projects/Final_Project/`.
+
+### Diagrams (working plan after round 5)
+
+Slack resume and cursor (K1, OV4-4, W1, OV5-2, OV5-11):
+```
+admission: key = persona × task × window kind × since; upper bound U = now;
+           component-set digest D and mapping versions M captured
+  continuation for key? ── no ──────────────────────► start at window_start; continuation.start_bound = U, D, M
+                        └─ yes, D and M match ──────► skip covered slices; resume a partly read slice at its last ts
+                        └─ yes, D or M differ ──────► discard it; start at window_start (OV5-2)
+  read slices oldest → newest up to U, within the page cap
+     page cap hit ─► keep covered slices + position; Partial ("Slack history was too long…"); cursor stays
+  known decision threads: least recent attempt first (later of last_checked_at, last_failed_at), within the budget
+  all slices window_start → U covered + automatic + no discards + Ready
+     ─► cursor = continuation.start_bound (= U when there was no continuation) (W1); drop the continuation
+```
+
+Evidence availability (W2, OV5-3, OV5-5, W-6):
+```
+fetch of a subject's current state ─► installObservation(subject, fingerprint, expected) ─► last_checked_at = now
+fetch of a pinned revision (citation commit, old PR head) ─► record outcome only: last_checked_at or last_failed_at
+failed fetch ─► last_failed_at = now on the current observation (nothing else changes)
+rules.availability(item) over every subject the item cites:
+   no current observation                   ─► unavailable (OV5-3)
+   last_failed_at > last_checked_at          ─► unavailable
+   last_checked_at older than the TTL        ─► expired (actions disabled; opening the item or Retry re-fetches)
+   otherwise                                 ─► available
+item DTO allowedActions and every resolving command + Undo call the same function; zero source calls
+```
+
+Link judging (K3, W-3, OV5-6):
+```
+candidate PR (updated in the window) × prefiltered thread ─► always scored (E is always High)
+known-PR pairs: (current decision version × known PR) not judged on that version
+   "judged on X" = decision_version_id = X (suggested, not_suggested) or ai_decision_version_id = X (confirmed, rejected)
+   order: never judged, then oldest judged_at; up to the cap
+judge_link + rules ─► undecided row: suggested or not_suggested; decided row: ai_* only, state unchanged; judged_at = now
+```
+
+Files that need inline diagrams when built: `server/pipeline/slackDiscovery` (resume, cursor bound, continuation validity), `server/rules/availability` (the derivation above), `server/pipeline/linkJudging` (judged-on-version and rotation).
+
+### Failure modes (new or corrected paths)
+
+| Path | Realistic failure | Handling in the working plan | Test | User sees |
+|---|---|---|---|---|
+| Long history split across runs | reply to a thread in a finished slice never read | W1 cursor to the starting run's bound | golden (extend §14:606) | the reply in the next catch-up |
+| Component linked between Partial and Refresh | thread about the new component skipped | OV5-2 continuation validity | golden (extend §14:606) | the thread's decision |
+| Link or status resolved through the API while a source is down | resolution on unreachable evidence | W2 derivation in every command | API (extend §14:617) | "Evidence unavailable: retry first" |
+| S-3 thread never fetched | Confirm enabled on missing evidence | OV5-3 no observation = unavailable | API (extend §14:617) | "Evidence unavailable" |
+| Citation opened at an older commit | component observation rolls back | OV5-5 pinned reads record outcome only | golden (extend §14:618) | nothing (no stale result) |
+| Unrelated reply after cache expiry | false "Changed since analysis" | OV5-4 per-message digests | golden (extend §14:607) | no flag |
+| PR changes while its link is open | confirmation on unseen PR evidence | OV5-7 `prObservationId` | API (extend §14:613) | 409 notice, reload |
+| Decision marked Unresolved gets a new reading | shown as "Confirmed by" the reviewer | W4 status-aware copy | golden + component (extend §14:590, :605) | "Marked unresolved by <name>" |
+| PR merged with no new commit | explanation contradicts the label | W5 state-free prose + OV5-10 stored PR state | golden (extend §14:616, :582) | consistent card |
+| Failed explanation, then Retry | Retry reuses the failure | OV5-13 reuse only `ready` | golden (extend §14:616) | a new explanation |
+| One thread always fails, budget 1 | other threads never refreshed | OV5-11 rotation by last attempt | golden (extend §14:607) | "N of M", then every thread |
+
+**Critical gaps flagged:** 4 in the current `revised-design.md` (silent, no handling, and no test that would catch them): W-1, OV5-2, OV5-7 and OV5-9. All four are closed in the working plan by approved answers or corrections, and they remain in `revised-design.md` until TODO-R5 is applied.
+
+### Worktree parallelization strategy
+
+| Step | Modules touched | Depends on |
+|---|---|---|
+| T1–T4, T6, T7: design edits | `docs/architecture/` (revised-design.md) | — |
+| T5: RA v1.6 | `docs/` (requirements-analysis.md) | — |
+
+Lane A: T1 → T2 → T3 → T4 → T6 → T7 (one file, sequential). Lane B: T5 (independent). Launch A + B; merge both. Conflict flag: UD-25 and UD-26 are cited by both T5 and T7 (§15, §20); their texts are fixed in W1 and W3.
+
+## Implementation Tasks (round 5)
+Synthesized from this review's findings. Each task derives from a specific finding above. Run with Claude Code or Codex; checkbox as you ship. All are documentation edits (TODO-R5); no code. Effort assumes documentation work at ~5× human/CC.
+
+- [x] **T1 (P1, human: ~1h / CC: ~10min)** — revised-design §5/§10 — Fix the Slack resume cursor, continuation validity and rotation
+  - Surfaced by: W-1 (W1, D1), OV5-2, OV5-11, W-5
+  - Files: `docs/architecture/revised-design.md` §1 Window row, §5 stages 2 and 7, §10 page-cap and known-thread rows, §12 INV-22
+  - Verify: the cursor lands on the starting run's bound; a changed component set or mapping version discards the continuation; rotation uses the last attempt; §10's row says whole-thread re-read
+- [x] **T2 (P1, human: ~1.5h / CC: ~15min)** — revised-design §4/§8/§9 — Store fetch outcomes and derive availability
+  - Surfaced by: W-2 (W2, D2), OV5-3, OV5-5, OV5-4, OV5-10 correction, W-6
+  - Files: `docs/architecture/revised-design.md` §1 Evidence row, §4 (`source_observation`, `review_item`), §8 evidence DTO, §9 items 4 and 9, §12 INV-26
+  - Verify: `last_failed_at` and `message_digests_json` exist; `review_item.evidence_status` is gone; one rules function is named; `expired` is on item DTOs only; pinned reads never install
+- [x] **T3 (P1, human: ~1h / CC: ~10min)** — revised-design §4/§5/§7/§8 — Fix link judging, link review, Retry and explanations
+  - Surfaced by: W-3, OV5-6, OV5-7, OV5-13, W5 (D5)
+  - Files: `docs/architecture/revised-design.md` §4 `pr_link`, §5 stages 5 and 6, §7 `explain_impact`, §8 link route, §12 INV-29
+  - Verify: "judged on X" covers `ai_decision_version_id`; candidate PRs are always scored; the link route carries `prObservationId`; stage 5 reuses only `ready`; `explain_impact` takes no PR state or classification
+- [x] **T4 (P1, human: ~45min / CC: ~10min)** — revised-design §4/§13 — Status-aware changed-reading copy and queue membership
+  - Surfaced by: OV5-9 (W4, D4), OV5-12
+  - Files: `docs/architecture/revised-design.md` §4 `decision` row and queue table, §13.1 DR3-1 and DR3-6, §13.3
+  - Verify: "Changed since reviewed" and the three "Marked … by" headings exist; Resolved and Needs review use material lineage
+- [x] **T5 (P1, human: ~30min / CC: ~5min)** — RA v1.6 — Record UD-25 and UD-26 and fix UD-19's text
+  - Surfaced by: W1 (D1), W3 (D3), W-8
+  - Files: `docs/requirements-analysis.md` (header, SM-6, NFR-PR-01, §11.4)
+  - Verify: header says v1.6; UD-25 cites round-5 D1 and UD-26 round-5 D3; UD-19 names the material re-read
+- [x] **T6 (P1, human: ~1h / CC: ~10min)** — revised-design §14 — Add the round-5 required-proof rows
+  - Surfaced by: Section 3 (3 rows), the outside-voice proof table (10 rows) and the proofs in W3, W4 and W5
+  - Files: `docs/architecture/revised-design.md` §14
+  - Verify: every row of the round-5 "Required proof" tables and the W3–W5 proofs appears in §14; §14:593 and :606 assert the starting run's bound
+- [x] **T7 (P2, human: ~30min / CC: ~5min)** — revised-design §15/§20/§23/§24 — Bookkeeping
+  - Surfaced by: W-7, W-8, W1 (UD-25), W3 (UD-26)
+  - Files: `docs/architecture/revised-design.md` §15, §20, §23, new §24
+  - Verify: §23 has an OV4-7 row and "18 findings and 8 test gaps"; the 118-ID check still shows no difference; no stale round-4 wording outside the history sections
+
+**Applied 2026-11-29 (TODO-R5, owner: "apply TODO-R5"):** `revised-design.md` file sha256 `f59baf52e3c7029e…` (§1, §4, §5, §7–§10, §12–§15, §18, §20–§23; new §24) and `requirements-analysis.md` v1.6 file sha256 `b04d4f9999b8ca4a…` (header, NFR-PR-01, SM-6, §11.4 UD-19, UD-25, UD-26). Beyond the T-list: §18 WP2 names the availability rule (W2), and §10 gained three rows (failed explanation, evidence never fetched, a thread that always fails) from the round-5 failure-modes table. Checks: 118/118 IDs traced with no duplicates; no table column mismatches in either file; no stale wording outside the §21–§24 history (grep for each correction's old text); every §24 "Where" entry checked against the edited sections. Not changed, left open for /plan-design-review: the changed-reading screen still tags new messages "New since confirmed" for every human status; D4 approved only the flag, heading and notice. No code, no commit.
+
+**Earlier list reconciled:** `gstack-tasks prior` printed no earlier list for this branch. Round-4 T1–T7 are done (TODO-R4, file sha256 `31d2f9a6…` and `f29aa4e3…`, committed as `40d937d`).
+
+### Unresolved decisions
+None in this review.
+
+### Completion summary
+- Step 0: Scope Challenge — scope accepted as-is
+- Reality rows: 7/7 applicable rows emitted (`PLAN_REALITY: phase=eng rows=7/7 missing=none unverified=1: verdict=complete`), 1 unverified premise
+- Architecture Review: 3 issues found
+- Code Quality Review: 4 issues found
+- Test Review: diagram produced, 9 gaps identified (all closed by required proof), plus 10 proof rows from the outside voice
+- Performance Review: 1 issue found
+- NOT in scope: written
+- What already exists: written
+- TODOS.md updates: 1 item proposed to user (added, D6 = A)
+- Failure modes: 4 critical gaps flagged (W-1, OV5-2, OV5-7, OV5-9; closed in the working plan)
+- Unresolved decisions: 0 in this review
+- Outside voice: Codex (gpt-6.2-astra), completed, 13 findings: 12 confirmed or plausible (9 corrections, 3 decisions: D3, D4, D5), 1 rejected
+- Parallelization: 2 lanes, 2 parallel / 1 sequential
+- Lake Score: 0/5 (D1–D5 were scored; each chosen option was 9/10)
+
+### Suppressed findings (appendix, confidence 3–4)
+- W-4 (4/10): reset (`revised-design.md:356`) aborts runs and clears the raw cache but doesn't say it drops the in-memory slice continuations, and their key has no epoch. A reused continuation after a reset would skip slices the new epoch never read. It needs a frozen fixture clock (same `window_start`) and a fixture history over the page cap. Suggested one-line fix if it ever matters: reset drops every continuation.
+- W-10 (4/10): the known-thread refresh budget counts threads, not pages, so one very long known thread costs several `conversations.replies` pages per run. Study threads are short [estimated]. No change.
+
 ## GSTACK REVIEW REPORT
 
 | Review | Trigger | Why | Runs | Status | Findings |
 |--------|---------|-----|------|--------|----------|
 | CEO Review | `/plan-ceo-review` | Scope & strategy | 0 | — | — |
-| Outside Review | Codex `codex exec` (plan-review, host=claude) | Independent 2nd opinion | 3 | completed (latest, eng round 4; round 3 completed; round 1 unavailable: missing_markers) | round 4: 17 findings, all verified (15 corrections, 2 decisions) |
-| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 3 | ISSUES OPEN (current run; its review log is written right after this save) | 26 issues, 4 critical gaps (all dispositioned; doc edits pending as TODO-R4) |
-| Design Review | `/plan-design-review` | UI/UX gaps | 2 | CLEAR | score: 4/10 → 8/10, 8 decisions (round 3); round 4 added banner, link-row and headline copy (K2, OV4-7, K-5) |
+| Outside Review | Codex `codex exec` (plan-review, host=claude) | Independent 2nd opinion | 4 | completed (latest, eng round 5; rounds 3 and 4 completed; round 1 unavailable: missing_markers) | round 5: 13 findings; 12 confirmed or plausible (9 corrections, 3 decisions), 1 rejected |
+| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 4 | ISSUES OPEN (current run; its review log is written right after this save) | 17 issues, 4 critical gaps (all dispositioned; doc edits pending as TODO-R5) |
+| Design Review | `/plan-design-review` | UI/UX gaps | 2 | CLEAR | score: 4/10 → 8/10, 8 decisions (round 3); rounds 4 and 5 added banner, link-row, headline and changed-reading copy (K2, OV4-7, K-5, W4) |
 | DX Review | `/plan-devex-review` | Developer experience gaps | 0 | — | — |
 
 - **OUTSIDE COVERAGE:**
-  - Eng phase, round 4: Codex completed, 17 findings, each verified against the documents. Round 3: completed, 10 findings. Round 1: unavailable (missing_markers), no coverage credited.
+  - Eng phase, round 5: Codex completed, 13 findings, each checked against the documents (12 accepted as corrections or decisions, 1 rejected). Round 4: completed, 17 findings. Round 3: completed, 10 findings. Round 1: unavailable (missing_markers), no coverage credited.
   - Design phase, rounds 1 and 3: outside design voices skipped by owner choice.
-- **CROSS-MODEL:** eng phase only. Claude (host) and Codex (gpt-6.2-astra) agree that round 3 landed incompletely and must be corrected before WP0 freezes the contracts. Codex was given Claude's K-1…K-17 list and told not to repeat it, so the two finding sets don't overlap by construction; Codex's 17 are additional. No external model reviewed the design phase.
-- **VERDICT:** DESIGN CLEARED. Eng Review is ISSUES OPEN (every finding has an approved disposition; the corrections wait on TODO-R4). Eng review required.
-- **Log note:** the review log for branch `main` holds only this round's entries. Earlier runs were logged under branch `unknown` before the first commit, so their counts come from the previous report in this file.
+- **CROSS-MODEL:** eng phase only. Claude (host) and Codex (gpt-6.2-astra) agree that round 4 landed incompletely and that the design must be corrected before WP0 freezes the contracts. Codex was given Claude's W-1…W-10 list and told not to repeat it, so the two finding sets don't overlap by construction; Codex's 13 are additional. No external model reviewed the design phase.
+- **VERDICT:** DESIGN CLEARED. Eng Review is ISSUES OPEN (every finding has an approved disposition; the corrections wait on TODO-R5). Eng review required.
+- **Log note:** the review log for branch `docs/plan-review-rounds-3-4` holds only this round's entries. Earlier runs were logged under branches `unknown` and `main`, so their counts come from the previous report in this file.
 
 NO UNRESOLVED DECISIONS
 

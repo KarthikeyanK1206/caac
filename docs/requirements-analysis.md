@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Status | v1.5 — amended 2026-11-28 by UD-8…UD-14 (architecture review), UD-15…UD-16 (design review) and UD-17 (Codex round-2 review), and 2026-11-29 by UD-18…UD-23 (round-3 eng review) and UD-24 (round-4 eng review); see `docs/architecture/revised-design.md` §15, §21, §22 and §23. Items marked **P** are proposed defaults: confirm or change them before building the feature they affect. |
+| Status | v1.6 — amended 2026-11-28 by UD-8…UD-14 (architecture review), UD-15…UD-16 (design review) and UD-17 (Codex round-2 review), and 2026-11-29 by UD-18…UD-23 (round-3 eng review), UD-24 (round-4 eng review) and UD-25…UD-26 (round-5 eng review); see `docs/architecture/revised-design.md` §15 and §21–§24. Items marked **P** are proposed defaults: confirm or change them before building the feature they affect. |
 | Date | 2026-11-28 |
-| Inputs | `Requirements/ASN - 01.pdf` (A1), `ASN - 02.pdf` (A2), `ASN - 03.pdf` (A3, including mockups A3-M); course slides L1 (Lecture 1 logistics), L8, L21; user decisions UD-1…UD-24 (§11.4) |
+| Inputs | `Requirements/ASN - 01.pdf` (A1), `ASN - 02.pdf` (A2), `ASN - 03.pdf` (A3, including mockups A3-M); course slides L1 (Lecture 1 logistics), L8, L21; user decisions UD-1…UD-26 (§11.4) |
 | Next step | Architecture proposals and approval (AGENTS.md step 3) come before any implementation. |
 
 ## 0. Conventions and glossary
@@ -219,7 +219,7 @@ CAAC's contribution is the cross-tool connection, the personal impact, and human
 | NFR-TR-06 | Nothing inferred is shown as confirmed until a human approves it. | A2§6, A3§5 | M | S | T |
 | NFR-SF-01 | No writes to Slack or GitHub, no code changes, no messages sent, no task changes. | A2§6, A3§3 | M | S | I, T |
 | NFR-SF-02 | No productivity or participation scores. | A2§6 | M | S | I |
-| NFR-PR-01 | Minimization: fetch only whitelisted sources within the window. Bounded exception (UD-17): in whitelisted channels only, CAAC may also read thread starts up to 30 days before the window, replies of known decision threads, and threads explicitly referenced by candidate PRs, so that replies on older threads are not missed. Bounded exception (UD-24): in the whitelisted repo only, CAAC may also re-read PRs that already have a stored assessment or link for the persona's tasks (PR object, files patch, the contract and the mapped component files at head), so stored results stay current. The model receives only the current analysis's context: relevant diff hunks, the component excerpt and the thread. | A2§6, A3§4a, UD-17, UD-24 | M | S+U | I |
+| NFR-PR-01 | Minimization: fetch only whitelisted sources within the window. Bounded exception (UD-17): in whitelisted channels only, CAAC may also read thread starts up to 30 days before the window, replies of known decision threads, and threads explicitly referenced by candidate PRs, so that replies on older threads are not missed. Bounded exception (UD-24): in the whitelisted repo only, CAAC may also re-read PRs that already have a stored assessment or link for the persona's tasks (PR object, files patch, the contract and the mapped component files at head), so stored results stay current. Bounded exception (UD-26, widening UD-24): such a re-read may be made for any persona who can see the item, because decisions and links are shared with the team (FR-RV-10), so whoever reviews shared evidence can refresh it. The model receives only the current analysis's context: relevant diff hunks, the component excerpt and the thread. | A2§6, A3§4a, UD-17, UD-24, UD-26 | M | S+U | I |
 | NFR-PR-02 | Mask secrets (API keys, passwords, card numbers, environment-variable values) before any model call, while keeping the field and identifier names the analysis needs. | A3§5 | M | S | T |
 | NFR-PR-03 | Persist only configuration and derived records: decision summaries with status and permalinks, links, assessments with citations, review states, and the audit log. Raw messages, diffs and file contents live only in a short-lived cache (resolves X-03). | X-03 | M | P | I |
 | NFR-PR-04 | Documentation states that the LLM provider receives request data and may retain it under its own policy; "not stored" applies to CAAC only. | HA-12 | M | P | I |
@@ -341,7 +341,7 @@ CAAC's contribution is the cross-tool connection, the personal impact, and human
 
 If the head can't be inspected, the mapping keeps its status and shows "Evidence unavailable"; only positive evidence marks it outdated (UD-21).
 
-**SM-6 Catch-up session.** The session moves Idle → Fetching → Analyzing, and ends as Ready, Partial, or Failed (which shows the fallback list). Refresh returns it to Fetching. Only on Ready is the persona's last catch-up time for that task updated, to the run's start time. Partial, Failed and custom-range runs leave it unchanged, so activity from an outage period is never skipped (UD-12).
+**SM-6 Catch-up session.** The session moves Idle → Fetching → Analyzing, and ends as Ready, Partial, or Failed (which shows the fallback list). Refresh returns it to Fetching. Only on Ready is the persona's last catch-up time for that task updated, to the run's start time. After a catch-up resumed across runs (a long history read in parts), it is the start time of the run that began the resume, so replies posted in between are read by the next catch-up (UD-25). Partial, Failed and custom-range runs leave it unchanged, so activity from an outage period is never skipped (UD-12).
 
 ## 5. Missing requirements
 Class: B = blocking (now resolved by a user decision) · I = important · O = optional.
@@ -561,12 +561,14 @@ Class: B = blocking (now resolved by a user decision) · I = important · O = op
 | UD-16 | (Design review D10) In study sessions the facilitator sets and locks the persona; demo/live sessions keep persona selection. Amends FR-ID-02. |
 | UD-17 | (Codex round-2 review, Q4) Bounded exception to the within-window fetch rule, for replies on older threads: thread starts up to 30 days before the window, known decision threads, and explicitly referenced threads, in whitelisted channels only. Amends NFR-PR-01. |
 | UD-18 | (Round-3 eng review D7) Cited field use is a per-task signal: it shows on the task's change card and never changes the shared link score or rationale. S-1's link reaches High from the explicit reference and endpoint overlap. Amends NFR-TR-04 and §12 S-1. |
-| UD-19 | (Round-3 eng review D8) A confirmed decision whose re-read is materially different stays Confirmed, flagged "Changed since confirmed — needs review", with the new reading pending; this flag is a Must. An edited cited message flags "Changed since analysis" until a member re-confirms. Amends SM-1 and FR-DL-12. |
+| UD-19 | (Round-3 eng review D8) A confirmed decision whose re-read is materially different stays Confirmed, flagged "Changed since confirmed — needs review", with the new reading pending; this flag is a Must. An edited cited message flags "Changed since analysis" until a member re-confirms, or until a material re-read replaces it with "Changed since confirmed" (as SM-1 states; round-5 W-8). Amends SM-1 and FR-DL-12. |
 | UD-20 | (Round-3 eng review D8, D10) The contract diff uses the PR's own patch (base side → head), never the current target branch; the adapter also reads the PR's base branch. Amends FR-IE-10 and FR-SRC-01. |
 | UD-21 | (Round-3 eng review D8) Editing a verified mapping's path, endpoint or response identifier makes it Not verified; a head that can't be inspected leaves the status unchanged. Amends SM-5. |
 | UD-22 | (Round-3 eng review D8) The study log records full-evidence expansions ("expanded full evidence"); inline-excerpt use comes from think-aloud observation; detection is reported separately. Amends FR-EV-06, §12 S-5 and the §13 risk table. |
 | UD-23 | (Round-3 eng review D11) A rejected link may be suggested again when the decision changes materially; the rejection stays in review history. Amends SM-2. |
 | UD-24 | (Round-4 eng review D5) Bounded GitHub exception to the within-window fetch rule: in the whitelisted repo only, CAAC may re-read PRs that already have a stored assessment or link for the persona's tasks (PR object, files patch, the contract and the mapped component files at head), so stored results stay current. What the model receives is unchanged. Amends NFR-PR-01. |
+| UD-25 | (Round-5 eng review D1) After a catch-up that was resumed across runs, the persona's last catch-up time moves to the start time (upper bound) of the run that began the resume, not of the run that completed it, so replies posted in between on older threads are read by the next catch-up. Amends SM-6. |
+| UD-26 | (Round-5 eng review D3) Widens UD-24: in the whitelisted repo only, CAAC may re-read any PR that already has a stored assessment or link (PR object, files patch, the contract and the mapped component files at head), for any persona who can see the item, so whoever reviews shared evidence can refresh it. What the model receives is unchanged. Amends NFR-PR-01. |
 
 ## 12. Reference scenario (P — derived from the A3 mockups)
 

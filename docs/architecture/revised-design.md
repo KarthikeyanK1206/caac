@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Status | **Approved for review**, 2026-11-28. Supersedes `proposal-claude.md` (PC) and `proposal-codex.md` (PX) as the design to implement. Implementation and deployment start only after the owner explicitly approves them. Revised the same day after Codex's round-2 adversarial review: 17 findings (1 P0, 13 P1, 3 P2), all accepted (§21). Revised again on 2026-11-29 after the round-3 eng and design reviews (corrections in §22) and after the round-4 eng review (corrections in §23). |
+| Status | **Approved for review**, 2026-11-28. Supersedes `proposal-claude.md` (PC) and `proposal-codex.md` (PX) as the design to implement. Implementation and deployment start only after the owner explicitly approves them. Revised the same day after Codex's round-2 adversarial review: 17 findings (1 P0, 13 P1, 3 P2), all accepted (§21). Revised again on 2026-11-29 after the round-3 eng and design reviews (corrections in §22), after the round-4 eng review (corrections in §23) and after the round-5 eng review (corrections in §24). |
 | Date | 2026-11-28 |
-| Inputs | `Requirements/ASN - 01/02/03.pdf` (A1–A3, incl. mockups); `docs/requirements-analysis.md` (RA, v1.5, amended by UD-8…UD-24); `docs/architecture/proposal-claude.md`; `docs/architecture/proposal-codex.md` |
-| Review record | `docs/architecture/plan-review-2026-11-28.md`: every finding with file:line receipts, decisions D1–D21 with the owner's answers, the outside-voice verification and the review report. Round 3 (2026-11-29) adds its own eng ledger (V1–V12) and design decisions (round-3 D6–D13, here DR3-1…DR3-8). Round 4 (2026-11-29) adds the ledger K1–K4 and TODO-R4 (round-4 D2–D6) |
+| Inputs | `Requirements/ASN - 01/02/03.pdf` (A1–A3, incl. mockups); `docs/requirements-analysis.md` (RA, v1.6, amended by UD-8…UD-26); `docs/architecture/proposal-claude.md`; `docs/architecture/proposal-codex.md` |
+| Review record | `docs/architecture/plan-review-2026-11-28.md`: every finding with file:line receipts, decisions D1–D21 with the owner's answers, the outside-voice verification and the review report. Round 3 (2026-11-29) adds its own eng ledger (V1–V12) and design decisions (round-3 D6–D13, here DR3-1…DR3-8). Round 4 (2026-11-29) adds the ledger K1–K4 and TODO-R4 (round-4 D2–D6). Round 5 (2026-11-29) adds the ledger W1–W5 and TODO-R5 (round-5 D1–D6) |
 | Approved mockups | `docs/architecture/mockups/catchup-A.png`, `decisions-links-A.png`, `review-queue-A-2.png`, and (round 3) `decisions-changed-reading.png`, layout A only. Where §13 differs from an image, the text wins. |
 | Design review | Completed 2026-11-28 (design completeness 1/10 → 8/10; D1–D11) and for the round-3 states on 2026-11-29 (4/10 → 8/10; DR3-1…DR3-8); decisions in §13.1–13.3 |
 | Precedence | RA (as amended) is the requirements source of truth. This document overrides PC and PX wherever they differ. PC sections cited as "unchanged" remain normative. |
@@ -20,14 +20,14 @@
 | Intelligence | Rules first. The LLM has three jobs: `extract_decisions` (at most one per thread), `explain_impact` and `judge_link`; `extract_changes` stays a Should. OpenAI Structured Outputs, no model tools, no embeddings. | PC I-2; D8 |
 | Writers | The command services are the **only writer** of every table. The pipeline calls `installObservation` for each fetched subject and `submitSuggestions(actor='system', epoch, batch)`, one transaction per completed card. Publication is **compare-and-swap**: shared facts change only if the subject's current source observation (Slack thread, PR or component files), each component's `mapping_version`, the task's component set and the epoch still match what the run analyzed. Installing an observation compares it with the one that was current when the fetch began. A run with any discarded result ends Partial. The pipeline reads through a read-only `queries/` interface and named lifecycle commands. | D5; R2-3, R2-4; V1-A, OV-1, OV-7; OV4-11 |
 | Triggers | User-initiated only: a catch-up (per task), "Scan discussions" (team-side, extraction only) and retry/explain. Runs live in process and are **polled**. No scheduler, cron or webhooks. | D7, D9; OVC8 |
-| Window | A catch-up covers `window_start → now`. `last_catchup_at` advances **only on an automatic Ready run with full window coverage and no discarded results**, to the covered upper bound; the window kind is captured when the run starts. The first-run `window_start` is persisted, even when the first run is a custom range, and custom ranges never move the cursor. Every run shows its Slack coverage bound, and the newest catch-up's card list is saved. | D13; OVC6; R2-7, R2-8; V6, V9, V-17, V-19 |
+| Window | A catch-up covers `window_start → now`. `last_catchup_at` advances **only on an automatic Ready run with full window coverage and no discarded results**, to the covered upper bound (after a catch-up resumed across runs, the upper bound of the run that began it); the window kind is captured when the run starts. The first-run `window_start` is persisted, even when the first run is a custom range, and custom ranges never move the cursor. Every run shows its Slack coverage bound, and the newest catch-up's card list is saved. | D13; OVC6; R2-7, R2-8; V6, V9, V-17, V-19; W1 (UD-25) |
 | Undo | Undo reverts the latest human action on an entity and can be repeated. If someone else's action is the latest, it is shown first and must be undone explicitly. AI readings are not actions here. | D10; V-21 |
-| Re-review | An assessment's identity is (PR, component, fact key). It goes **Outdated** (and its reviews re-queue) only when the fact key changes. Classification and the PR-state label are derived at read time. Idle PRs are re-checked (a bounded exception to the window, UD-24) when component blobs, a component's `mapping_version`, the rules version, or the prompt version or model change; a prompt or model change regenerates only the explanation, and only a fact-key change re-queues reviews. | D14; OVC3, OVC4; OV-10; OV4-9, UD-24 |
-| Decisions | Key: (channel, thread root ts), one decision per thread. **Any human status binds to an immutable decision version** (`human_version_id`: summary + evidence IDs + digests). A materially different re-read becomes a new pending version; the decision stays Confirmed (with its verifier, on the version they checked) and shows "Changed since confirmed — needs review". An edit to a cited message shows "Changed since analysis" until a person re-confirms what they were shown, or until a material re-read replaces it with "Changed since confirmed". Links decided on an older version are flagged and re-queued when a materially new version arrives; Confirm link and Reject bind only the version the person was shown. The AI never deletes human state. | D8; R2-1; V3, V4, V5, OV-4; OV4-1, OV4-16 |
+| Re-review | An assessment's identity is (PR, component, fact key). It goes **Outdated** (and its reviews re-queue) only when the fact key changes. Classification and the PR-state label are derived at read time. Idle PRs are re-checked (a bounded exception to the window, UD-24) when component blobs, a component's `mapping_version`, the rules version, or the prompt version or model change; a prompt or model change regenerates only the explanation, and only a fact-key change re-queues reviews. A failed assessment is never reused: Retry regenerates it. Explanations never state the PR state or the classification (both derived at read time), so a merge alone needs no new explanation. | D14; OVC3, OVC4; OV-10; OV4-9, UD-24; OV5-13, W5 |
+| Decisions | Key: (channel, thread root ts), one decision per thread. **Any human status binds to an immutable decision version** (`human_version_id`: summary + evidence IDs + digests). A materially different re-read becomes a new pending version; the decision stays Confirmed (with its verifier, on the version they checked) and shows "Changed since confirmed — needs review"; any other human status shows "Changed since reviewed — needs review" with the status the person actually chose. An edit to a cited message shows "Changed since analysis" until a person re-confirms what they were shown, or until a material re-read replaces it with "Changed since confirmed" (or "Changed since reviewed"). Links decided on an older version are flagged and re-queued when a materially new version arrives; Confirm link and Reject bind only the decision version and the PR observation the person was shown. The AI never deletes human state. | D8; R2-1; V3, V4, V5, OV-4; OV4-1, OV4-16; W4, OV5-7 |
 | Citations | A field-use citation requires a **read access** (`.f`, `?.f`, `['f']`, destructuring) **on a receiver listed in the mapping's response identifiers**. Anything else gives "Impact uncertain" with the read shown. | C4; D20 |
 | Contract diff | The contract's base version is the contract at the PR's head commit with **the PR's own file patch reverse-applied**. GitHub's `base.sha` and the current target branch are never used: after a merge, merge-base = head gives an empty diff (reproduced locally). A missing patch, a truncated one (its line counts don't match the file's additions and deletions), or a patch that touches the contract while the diff is empty, gives "Impact uncertain". **External `$ref`s are never resolved.** | OVC7; R2-2, R2-5; V10, V-20; OV4-5 |
-| Slack discovery | Re-read known decision threads in full (root, every reply, edits and reactions), least recently checked first within a per-run budget; scan a lookback for older roots whose `latest_reply` falls in the window. A long history is read in slices, and a later Refresh continues where the last run stopped. In catch-up, only prefiltered threads reach the LLM; the prefilter also uses the task's already-known relevant PRs. | C3; C6; R2-6; V9, V2-B; K1, OV4-2, OV4-3 |
-| Evidence | Fetched per Slack thread and per PR, with a TTL cache. A SHA-256 digest of each cited message, hunk or line range is stored; a mismatch shows "Changed since analysis". **In-app excerpts are the primary view.** Resolving actions use the last-known availability within the TTL and never make a source call. | C5; C7; C9; OV4-10, OV4-14 |
+| Slack discovery | Re-read known decision threads in full (root, every reply, edits and reactions), least recently attempted first within a per-run budget; scan a lookback for older roots whose `latest_reply` falls in the window. A long history is read in slices, and a later Refresh continues where the last run stopped, unless the task's components or mappings changed in between (then it starts over); when the resumed coverage completes, the window moves to the start of the run that began it. In catch-up, only prefiltered threads reach the LLM; the prefilter also uses the task's already-known relevant PRs. | C3; C6; R2-6; V9, V2-B; K1, OV4-2, OV4-3; W1, OV5-2, OV5-11 |
+| Evidence | Fetched per Slack thread and per PR, with a TTL cache. A SHA-256 digest of each cited message, hunk or line range is stored; a mismatch shows "Changed since analysis". **In-app excerpts are the primary view.** Each fetch outcome is recorded per subject (`last_checked_at`, `last_failed_at`), and one rules function derives an item's availability (available, unavailable or expired) for both the item DTO and every resolving command; commands never make a source call. | C5; C7; C9; OV4-10, OV4-14; W2, OV5-3 |
 | Reset | Each item DTO carries the epoch it was rendered under, and every mutation echoes it; a stale epoch gets 409 RESET. The session cookie also carries the epoch. | C2; OVC2 |
 | Study 5a / 5b | 5a: "AI-inferred: Agreed, not verified" (the AI vocabulary never contains "confirmed"); the S-2 thread has a second-author reply that is not agreement. 5b: a separately seeded decision/PR pair with no explicit reference, so the wrong link is its only suggestion. | D11; D18; OVC1 |
 | Credentials | GitHub: fine-grained PAT, read-only, single repo, hard expiry. Slack: read-only bot token with a documented revocation date. | D12 |
@@ -147,13 +147,13 @@ openai   SDK importable only by llm
 | `component_path` | app | (component_id, path) | — | FR-DM-02 |
 | `component_endpoint` | app | (component_id, method, path_template) | `response_identifiers_json` | FR-DM-01 + D20 (variable/hook names, written as part of the mapping) |
 | `task_component` | app | (task_id, component_id) | — | `task_id` = GitHub issue number. A run captures a digest of the task's component set (tasks have no table, so the digest stands in for OV-7's `task_version`); card publication and the cursor compare it, so unlinking a component mid-run discards the run's remaining cards and the run ends Partial (OV-7, K-7) |
-| `decision` | app | `id` = DEC-n; **UNIQUE(channel_id, root_ts)** | `current_version_id` (latest AI reading), **`human_version_id`** (the version any human status applies to: Confirmed, Unresolved, Not a decision or Superseded), `human_status`, `human_by/at`, `superseded_by`, `version` | D8 + R2-1 + V-15. The thread's identity; human state points at an exact version. "Changed since confirmed" (current version materially newer than the human one) and "Changed since analysis" (the digests of the version the human status binds to, or of the current version when there is no human status, differ from the current thread observation) are derived, not stored. "Changed since analysis" shows only while the current version isn't materially newer than the human one; once it is, "Changed since confirmed" replaces it (K-6, OV4-16) |
+| `decision` | app | `id` = DEC-n; **UNIQUE(channel_id, root_ts)** | `current_version_id` (latest AI reading), **`human_version_id`** (the version any human status applies to: Confirmed, Unresolved, Not a decision or Superseded), `human_status`, `human_by/at`, `superseded_by`, `version` | D8 + R2-1 + V-15. The thread's identity; human state points at an exact version. "Changed since confirmed" (human status Confirmed and the current version materially newer than the human one; for Unresolved, Not a decision or Superseded the same condition reads "Changed since reviewed", W4) and "Changed since analysis" (the cited-message digests of the version the human status binds to, or of the current version when there is no human status, differ from the current thread observation's stored per-message digests, OV5-4) are derived, not stored. "Changed since analysis" shows only while the current version isn't materially newer than the human one; once it is, "Changed since confirmed" (or "Changed since reviewed") replaces it (K-6, OV4-16) |
 | `decision_version` | app | id; UNIQUE(decision_id, version_no) | `summary`, `ai_status`, `evidence_json` (per message: ID, role ∈ proposal/agreement/reaction/change, SHA-256 digest; never text — C5, NFR-PR-03), `source_observation_id`, `prompt_version`, `created_at`, `created_by` (AI re-read or a person's re-confirm), `material_change_from` | **Immutable** (R2-1). The AI creates a version only when the proposition, status or evidence set materially changes. A person's re-confirm after "Changed since analysis" creates a non-material version with the fingerprints they were shown (`material_change_from` empty; V3, OV-4). Human status, attribution and link decisions refer to a version; bindings stay current across non-material successors (OV-5) |
-| `pr_link` | app | UNIQUE(decision_id, pr_number) | `state` (suggested, confirmed, rejected, stale, and the hidden `not_suggested`), `origin`, **`decision_version_id`** (the proposition judged or decided), `confidence`, `signals_json` (**pair-wide signals only**: E, O, T, S), `rationale`, **`ai_decision_version_id`, `ai_confidence`, `ai_rationale`** (the AI's judgment for a newer version of a decided pair), `observed_head_sha`, `rejected_at_head_sha`, **`judged_at`**, `decided_by/at`, `version` | SM-2; a rejection is kept until the PR head changes or the decision changes materially (UD-23). When a materially newer decision version becomes current, a confirmed or rejected link shows "Decision changed since this link was decided" and re-enters the shared queue; Confirm or Reject rebinds `decision_version_id` to the version the person was shown (V5, OV4-1). The task-specific citation signal C is shown on the card, not stored in the shared score (R2-15). A judgment that yields no suggestion is stored as `not_suggested` with the judged version and `judged_at`; such rows never appear in the queue, UI lists, counts or SM-2's visible transitions, and a later judgment that scores the pair moves the row to Suggested (K3) |
-| `source_observation` | app | id; UNIQUE(subject_kind, subject_id, observation_no) | `subject_kind` (slack_thread, pr, component), `subject_id`, `observation_no` (monotonic per subject, assigned when an observation is installed), `fingerprint` (digest of the normalized content, incl. edits and reactions; PR head SHA, title, body and files patch; component path blob SHAs at default-branch head), `observed_at`, **`last_checked_at`** | R2-3 + OV-1. The **current** observation per subject is installed by compare-and-swap: `installObservation(subject, fingerprint, expectedObservationNo)`, where the expected number is read before the fetch. A fingerprint equal to the current one reuses it (V1-A); otherwise the new observation becomes current only if the current one is still the expected one, and a refused install discards that subject's result (OV4-11). Every install, including a reuse, sets `last_checked_at` (OV4-3). The PR fingerprint covers the title and body because the explicit-reference signal reads them (OV4-12). Publication checks the observations it analyzed |
-| `assessment` | app | **UNIQUE(pr_number, component_id, fact_key)** | `pr_head_sha` (display/citations), `mapping_version`, `status` (ready, failed, outdated), relevance, `changed_elements_json`, `citations_json` (**component commit SHA**, path, lines, blob SHA, digest), `source_observation_id`, explanation, `next_actions_json`, `prompt_version`, model | D14 + OVC4. Classification, the PR-state label and "Dependency not verified" are derived at read time from stored facts plus the current PR state and mapping verification (K-2). GitHub's `base.sha` isn't stored (K-11) |
-| `review_item` | app | UNIQUE(persona_id, pr_number, component_id) | `current_assessment_id`, `reviewed_assessment_id`, `state`, outcome, `snooze_until`, `evidence_status`, `updated_since_review`, `version` | Impacts only (FR-RV-10); `allowedActions` derived, not stored |
-| `catchup_state` | app | (persona_id, task_id) | **`window_start`**, `last_catchup_at`, `last_run_id`, **`last_view_json`** (the latest displayed catch-up's ordered card IDs and pinned assessment IDs, window, kind, coverage; IDs only) | D13 + OVC6 + R2-7/R2-8. The cursor moves only for an automatic Ready run with full window coverage and no discarded results, to the covered upper bound (V6). `last_view_json` is written only by the newest catch-up run for persona × task (compare-and-swap on `last_run_id`; incl. empty and Partial runs); an explain run updates only its card's pinned assessment, and only if `last_run_id` still equals the catch-up `runId` the retry was started from (V-19, OV-8, K-13) |
+| `pr_link` | app | UNIQUE(decision_id, pr_number) | `state` (suggested, confirmed, rejected, stale, and the hidden `not_suggested`), `origin`, **`decision_version_id`** (the proposition judged or decided), `confidence`, `signals_json` (**pair-wide signals only**: E, O, T, S), `rationale`, **`ai_decision_version_id`, `ai_confidence`, `ai_rationale`** (the AI's judgment for a newer version of a decided pair), `observed_head_sha`, `rejected_at_head_sha`, **`judged_at`**, `decided_by/at`, `version` | SM-2; a rejection is kept until the PR head changes or the decision changes materially (UD-23). When a materially newer decision version becomes current, a confirmed or rejected link shows "Decision changed since this link was decided" and re-enters the shared queue; Confirm or Reject rebinds `decision_version_id` to the version the person was shown (V5, OV4-1). The task-specific citation signal C is shown on the card, not stored in the shared score (R2-15). A judgment that yields no suggestion is stored as `not_suggested` with the judged version and `judged_at`; such rows never appear in the queue, UI lists, counts or SM-2's visible transitions, and a later judgment that scores the pair moves the row to Suggested (K3). A pair counts as judged on version X when `decision_version_id` = X (suggested, not_suggested) or `ai_decision_version_id` = X (confirmed, rejected); every judgment sets `judged_at`; on a confirmed or rejected row every outcome, including no suggestion, goes only into the `ai_*` columns and never changes `state` (W-3). The judged-on-version skip applies only to the known-PR rotation; a candidate PR is always scored, so a new explicit reference is never suppressed (OV5-6) |
+| `source_observation` | app | id; UNIQUE(subject_kind, subject_id, observation_no) | `subject_kind` (slack_thread, pr, component), `subject_id`, `observation_no` (monotonic per subject, assigned when an observation is installed), `fingerprint` (digest of the normalized content, incl. edits and reactions; PR head SHA, title, body, files patch, state and base branch; component path blob SHAs at default-branch head), **`message_digests_json`** (Slack threads: message ID → SHA-256 digest, never text; OV5-4), **`pr_state`** (open, draft, merged, closed) and **`base_ref`** (PRs; OV5-10), `observed_at`, **`last_checked_at`**, **`last_failed_at`** | R2-3 + OV-1. The **current** observation per subject is installed by compare-and-swap: `installObservation(subject, fingerprint, expectedObservationNo)`, where the expected number is read before the fetch. A fingerprint equal to the current one reuses it (V1-A); otherwise the new observation becomes current only if the current one is still the expected one, and a refused install discards that subject's result (OV4-11). Every install, including a reuse, sets `last_checked_at` (OV4-3). A failed fetch sets `last_failed_at` on the current observation and changes nothing else; a read of a pinned revision (a citation's component commit, an assessment's PR head) records only its outcome (`last_checked_at` or `last_failed_at`) and never installs a fingerprint (W2, OV5-5). The PR fingerprint covers the title and body because the explicit-reference signal reads them (OV4-12), and the state and base branch because read-time classification uses them, so a merge installs a new observation (OV5-10). Publication checks the observations it analyzed |
+| `assessment` | app | **UNIQUE(pr_number, component_id, fact_key)** | `pr_head_sha` (display/citations), `mapping_version`, `status` (ready, failed, outdated), relevance, `changed_elements_json`, `citations_json` (**component commit SHA**, path, lines, blob SHA, digest), `source_observation_id`, explanation, `next_actions_json`, `prompt_version`, model | D14 + OVC4. Classification, the PR-state label and "Dependency not verified" are derived at read time from stored facts plus the current PR observation's `pr_state` and `base_ref` and mapping verification (K-2, OV5-10). GitHub's `base.sha` isn't stored (K-11). Only a `ready` assessment is reused; a `failed` one is regenerated (OV5-13) |
+| `review_item` | app | UNIQUE(persona_id, pr_number, component_id) | `current_assessment_id`, `reviewed_assessment_id`, `state`, outcome, `snooze_until`, `updated_since_review`, `version` | Impacts only (FR-RV-10); `allowedActions` and evidence availability are derived, not stored (W2) |
+| `catchup_state` | app | (persona_id, task_id) | **`window_start`**, `last_catchup_at`, `last_run_id`, **`last_view_json`** (the latest displayed catch-up's ordered card IDs and pinned assessment IDs, window, kind, coverage; IDs only) | D13 + OVC6 + R2-7/R2-8. The cursor moves only for an automatic Ready run with full window coverage and no discarded results, to the covered upper bound (V6): the run's own bound or, when the run completed coverage from a continuation, the bound of the run that began it (W1). `last_view_json` is written only by the newest catch-up run for persona × task (compare-and-swap on `last_run_id`; incl. empty and Partial runs); an explain run updates only its card's pinned assessment, and only if `last_run_id` still equals the catch-up `runId` the retry was started from (V-19, OV-8, K-13) |
 | `audit_event` | app | autoincrement | at, actor, entity type/id, action, `before_json`, `after_json`, `undoes_event_id` | Drives undo-latest (D10) |
 | `app_setting` | ops | key | mode, variant, `reset_epoch` | Mode or variant change implies reset |
 | `llm_ledger` | ops | id | run_id, purpose, model, `max_input_tokens`, `max_output_tokens`, **`reserved_max_cost`**, `state` (reserved, settled, ambiguous), actual tokens, actual cost, latency, outcome | Spend cap (R2-12): each attempt, including the retry, reserves its **worst-case** cost before dispatch. An attempt dispatched but not settled (e.g. crash) counts against its own day's cap at its reserved cost, across restarts and resets; this release has no reconciliation step (V-23). NFR-CO-03 |
@@ -167,10 +167,10 @@ Not stored: personas (config), tasks (GitHub issues, cached in memory), and any 
 | Type | Scope | Source | Actions (from `allowedActions`) | Destination |
 |---|---|---|---|---|
 | Impact | personal | `review_item` | Confirm, Not relevant, Remind later, Dismiss | its Catch-up card |
-| Link | shared | `pr_link` in `suggested`, or decided on an older decision version ("Decision changed since this link was decided", V5); never `not_suggested` (K3) | Confirm link, Reject | Decisions & links detail |
-| Decision status | shared | `decision` whose current version is AI-inferred, "Changed since confirmed" or "Changed since analysis" | Set status | thread detail (also for decisions with no PR) |
+| Link | shared | `pr_link` in `suggested`, or decided on a version that a materially different version has since replaced ("Decision changed since this link was decided", V5, OV5-12); never `not_suggested` (K3) | Confirm link, Reject | Decisions & links detail |
+| Decision status | shared | `decision` whose current version is AI-inferred, "Changed since confirmed", "Changed since reviewed" (W4) or "Changed since analysis" | Set status | thread detail (also for decisions with no PR) |
 
-- Counts are per state (Needs review, Remind later, Resolved), each with a per-type breakdown shown as `FilterChips` under the state tabs (V2-A, DR3-2). Shared items count as Needs review while pending and Resolved once anyone acts; Remind later applies to impacts only. The Source column above defines Needs review; Resolved also lists links confirmed or rejected on the current decision version and decisions whose human status binds to the current version with no flag (OV4-8).
+- Counts are per state (Needs review, Remind later, Resolved), each with a per-type breakdown shown as `FilterChips` under the state tabs (V2-A, DR3-2). Shared items count as Needs review while pending and Resolved once anyone acts; Remind later applies to impacts only. The Source column above defines Needs review; Resolved also lists links confirmed or rejected on a version with no materially newer successor, and decisions whose human status binds to such a version with no flag; a non-material re-confirm changes neither (OV4-8, OV5-12).
 - Uncertain items come first.
 - A shared action updates every persona's queue at once.
 - The detail header (design D2) shows the PR chip only when a PR exists.
@@ -197,18 +197,22 @@ run(persona, task, epoch, since = custom ?? window_start)
                        ∥ Slack: history(oldest = since − lookback) → roots CREATED ≥ since (even with
                                no replies) or with latest_reply ≥ since                       (R2-6)
                                + known decision threads re-read in full (root, every reply, edits
-                                 and reactions), least recently checked first (last_checked_at)
-                                 within the per-run budget                    (V9, OV4-2, OV4-3)
+                                 and reactions), least recently attempted first (the later of
+                                 last_checked_at and last_failed_at), within the per-run budget
+                                                                  (V9, OV4-2, OV4-3, OV5-11)
                                + replies for threads explicitly referenced by candidate PRs
                                  (allowlist only)                                              (C3)
                                lookback is the bounded NFR-PR-01 exception (UD-17)
                        └ source error / page cap ─► notice + evidence_unavailable ─► Partial; the
                          window is split into fixed slices with an in-memory continuation keyed by
-                         persona × task × window kind × since; it records the covered slices and
-                         the position (last message ts) inside a partly read slice, so a later
-                         Refresh or Retry with the same key reads only what's left plus newer
-                         slices up to its own upper bound (after a restart, from window_start)
-                                                                     (R2-6, V6, K1, OV4-4)
+                         persona × task × window kind × since; it records the covered slices, the
+                         position (last message ts) inside a partly read slice, and the upper
+                         bound, component-set digest and mapping versions of the run that began
+                         it. A later Refresh or Retry with the same key reads only what's left
+                         plus newer slices up to its own upper bound (after a restart, from
+                         window_start); if its component-set digest or a mapping version
+                         differs, it discards the continuation and starts from window_start
+                                                        (R2-6, V6, K1, OV4-4, W1, OV5-2)
                        └ known-thread budget used up ─► not Partial; the coverage line says
                          "known decision threads refreshed: N of M"                          (V9)
  3 Reading PR diffs    per candidate PR: PR object (head.sha, title, body, merged, base branch) ·
@@ -220,10 +224,13 @@ run(persona, task, epoch, since = custom ?? window_start)
                          resolvable                                              (OV4-5, K-4)
  4 Matching component  rules: contract diff · relevance · citations (read access on mapped receivers)
                        · fact key · mapping outdated? ─► submitSuggestions(system)
- 5 Drafting impact     fact-key hit, same prompt version and model ─► reuse
-                       fact-key hit, different prompt version or model ─► llm.explain_impact
-                         regenerates the explanation; identity and review states stay   (OV4-9)
+ 5 Drafting impact     ready assessment, fact-key hit, same prompt version and model ─► reuse
+                       fact-key hit, different prompt version or model, or a failed assessment
+                         ─► llm.explain_impact regenerates the explanation; identity and review
+                         states stay                                          (OV4-9, OV5-13)
                        miss ─► llm.explain_impact ─► validate
+                       the explanation never states the PR state or the classification (both
+                         derived at read time), so a merge alone needs no new explanation (W5)
                        └ invalid ×2 ─► rule facts + "Impact uncertain" + Retry
                        └ explanation discarded (newer data) ─► the card keeps its facts and shows
                          "Explanation not shown: newer data arrived. Refresh to update."  (DR3-4)
@@ -237,12 +244,17 @@ run(persona, task, epoch, since = custom ?? window_start)
                          judged_at, and the card says "N more possible links not checked yet";
                          a judgment with no suggestion is stored as pr_link not_suggested
                          (hidden)                                            (R2-14, OV-2, K3)
+                       candidate PRs are always scored; the judged-on-version skip covers only
+                         the known-PR pairs. "Judged on X" = decision_version_id = X or
+                         ai_decision_version_id = X; a decided row's outcome goes to ai_* only,
+                         and every judgment sets judged_at                     (W-3, OV5-6)
  7 Done                Ready | Partial | Failed (Failed ─► the non-AI All-updates list)
                        any result discarded by compare-and-swap ─► Partial, with "Newer results
                          arrived during this catch-up." in the Partial banner      (V1-A, DR3-3)
                        automatic + full window coverage + no discards + Ready ─► last_catchup_at =
-                         window_start = the covered upper bound; custom-range runs never move the
-                         cursor                                               (D13, R2-7, V6)
+                         window_start = the covered upper bound: the run's own bound, or the
+                         bound of the run that began the continuation it completed; custom-range
+                         runs never move the cursor                        (D13, R2-7, V6, W1)
                        the newest catch-up run for persona × task saves its ordered card IDs,
                          window and coverage to catchup_state.last_view_json (compare-and-swap
                          on last_run_id; incl. empty and Partial runs)          (R2-8, V-19)
@@ -307,7 +319,7 @@ Rules shared by all tasks (unchanged from **PC §4.6**):
 | Task | Change vs PC §4.6 |
 |---|---|
 | `extract_decisions` | Returns **at most one** candidate per thread (D8). Status vocabulary is `{proposal, unresolved, likely_agreed, not_a_decision}`, never "confirmed" (INV-02, D11). `likely_agreed` requires an agreement message from an author other than the proposer; otherwise it is downgraded to `unresolved`. |
-| `explain_impact` | Input carries only rule-verified facts. Output: explanation of at most 3 sentences; `next_actions ∈ {update_api_mapping, check_response_fields, run_integration_check, review_pr}`, rendered as **advisory text** (FR-IE-04; see pending design finding P-1). |
+| `explain_impact` | Input carries only rule-verified facts, without the PR state or the rule classification (amends PC §4.6's input row; both are derived at read time). Validation replaces "Must not contradict the classification" with "Must not state a PR state or a classification" (W5). Output: explanation of at most 3 sentences; `next_actions ∈ {update_api_mapping, check_response_fields, run_integration_check, review_pr}`, rendered as **advisory text** (FR-IE-04; see pending design finding P-1). |
 | `judge_link` | Unchanged; now covered by an eval (S-1 implements, S-2 related, the 5b pair unrelated). |
 | `extract_changes` | Should; used only when no contract change is found. |
 
@@ -332,15 +344,15 @@ Both variants must pass validation and render identically to real suggestions; g
 | `POST /api/scans {since?}` → `202 {runId}` | "Scan discussions" (D7) |
 | `GET /api/runs/:id` | Run snapshot for polling |
 | `POST /api/assessments/retry {prNumber, componentId, taskId, runId}` → `202 {runId}` | Explain/retry one pair; updates that task's saved view only if it is still the displayed run (OV-8) |
-| `GET /api/evidence/:ref` | `{excerpt, availability, digestStatus: same \| changed \| unavailable \| expired, openOriginal: {url, needsAccess: true}}` (C5, C7). `expired` means the last-known availability is older than the TTL; this request re-fetches it (C9, OV4-14) |
+| `GET /api/evidence/:ref` | `{excerpt, availability, digestStatus: same \| changed \| unavailable, openOriginal: {url, needsAccess: true}}` (C5, C7). It re-fetches a subject whose last-known availability is older than the TTL and records the outcome, so it never returns `expired` (C9, OV4-14, W2, W-6) |
 | `POST /api/evidence/retry {itemRef}` | Re-fetch evidence; never runs inference |
 | `POST /api/entities/:type/:id/undo {expectedVersion, epoch}` | Undo-latest (D10), over human actions only (V-21); `409 CONFLICT` shows another person's later action. While evidence is unavailable, Undo is allowed when it returns the item to Needs review or Suggested (V1-C) |
-| every item DTO | carries `allowedActions[]` (C10) and the `epoch` it was rendered under (OVC2) |
+| every item DTO | carries `allowedActions[]` (C10), the derived `evidenceState` (available, changed, unavailable, expired; C9, OV4-14, W2, W-6) and the `epoch` it was rendered under (OVC2) |
 | any mutation with a stale epoch | `409 RESET` → client returns to persona selection (C2) |
 | **object authorization (R2-11)** | The persona always comes from the session, never from the request. Personal objects (review items, personal history, runs, the last-run view, undo of personal actions) are scoped to the session persona and the current epoch. Another persona's object returns `404`, with no audit row written. A task is authorized against the persona's assignments. Evidence refs resolve only through authorized app records and allowlisted sources. Shared objects (decisions, links, mappings) are team-visible, and their actions are attributed to the session persona. The study persona lock (design D10) is enforced on the server for new sessions as well as open tabs. |
 | `GET /api/review-queue` | The typed projection from §4 (impacts, links, decision statuses), with per-state counts and a per-type breakdown (R2-9, V2-A) |
 | `POST /api/decisions/:id/status {versionId, observationId, status, supersededBy?, expectedVersion, epoch}` | Sets the human status **on that exact decision version, as displayed**: `observationId` is the thread observation the person was shown. If the current version or the thread observation differs, the response is `409 CHANGED` and nothing is saved (R2-1, OV-4; UI in DR3-5). A re-confirm after "Changed since analysis" saves a new non-material version with the displayed fingerprints (V3). `supersededBy` (a DEC-n) is required when status = Superseded (SM-1, OV4-15) |
-| `POST /api/links/:id/review {action, decisionVersionId, expectedVersion, epoch}` | Confirm link or Reject **for the decision version the person was shown** (`decisionVersionId`). If the decision's current version differs, the response is `409 CHANGED` and nothing is saved; the detail reloads as in DR3-5 (INV-29, OV4-1). Replaces the body of PC's route |
+| `POST /api/links/:id/review {action, decisionVersionId, prObservationId, expectedVersion, epoch}` | Confirm link or Reject **for the decision version and the PR observation the person was shown** (`decisionVersionId`, `prObservationId`). If the decision's current version or the PR's current observation differs, the response is `409 CHANGED` and nothing is saved; the detail reloads as in DR3-5 (INV-29, OV4-1, OV5-7). Replaces the body of PC's route |
 
 ---
 
@@ -350,7 +362,7 @@ Both variants must pass validation and render identically to real suggestions; g
 2. **Optimistic concurrency** on every mutable row via `version`. A conflict returns 409 with the current state.
 3. **AI never overwrites human state** (INV-03). AI writes are limited to `ai_*` columns, new `decision_version` rows and `decision.current_version_id` (V-21). On a link a person already decided, the AI's judgment for a newer decision version goes only into that row's `ai_*` columns (V5).
 4. **Compare-and-swap publication (R2-3; replaces OVC5; completed in round 3).** Timestamps and SHAs can't order competing writes: editing a message or removing a reaction keeps its timestamp, and SHAs have no order.
-   - Each fetched subject (Slack thread, PR, a component's files at default-branch head) is installed as a `source_observation` with a per-subject `observation_no` and content fingerprint (OV-1). Installation is itself compare-and-swap against the observation that was current when the fetch began (`expectedObservationNo`), so a late fetch can't become current just by arriving last; a refused install discards that subject's result (OV4-11). Installing a fingerprint equal to the current one reuses the current observation (V1-A) and updates its `last_checked_at` (OV4-3).
+   - Each fetched subject (Slack thread, PR, a component's files at default-branch head) is installed as a `source_observation` with a per-subject `observation_no` and content fingerprint (OV-1). Installation is itself compare-and-swap against the observation that was current when the fetch began (`expectedObservationNo`), so a late fetch can't become current just by arriving last; a refused install discards that subject's result (OV4-11). Installing a fingerprint equal to the current one reuses the current observation (V1-A) and updates its `last_checked_at` (OV4-3). A failed fetch sets `last_failed_at` on the current observation and changes nothing else; a read of a pinned revision (a citation's component commit, an assessment's PR head) records only its outcome and never installs a fingerprint, so the current observation can't roll back (W2, OV5-5).
    - `submitSuggestions` changes shared facts or a current-review pointer only if, inside its transaction, the subject's current observations, each component's `mapping_version`, the task's component-set digest and the epoch all equal what the run analyzed (OV-7). Otherwise the result is discarded and the run ends Partial with "Newer results arrived during this catch-up"; the cursor doesn't move, so the next catch-up re-covers it (V1-A).
    - The same check covers two personas running at once and a scan overlapping a catch-up.
 5. **Reset fencing (C2 + OVC2).** Reset increments `reset_epoch`, aborts in-flight runs, clears the raw cache, deletes the `app` tables and loads the baseline for the chosen mode/variant, in one transaction. Every mutation (run or human) checks the epoch it echoes.
@@ -364,10 +376,10 @@ Both variants must pass validation and render identically to real suggestions; g
 
    The OpenAI project budget remains the second control.
 9. **Review eligibility by type and evidence (R2-10; round-3 V1-C, V3, V5).**
-   - **While evidence is unavailable,** no item of any type can be resolved: Confirm, Not relevant, Dismiss, Confirm link, Reject and Set status are disabled with the reason "Evidence unavailable: retry first" (focusable, `aria-disabled`; DR3-8). Retry evidence is enabled; Remind later stays for impacts; Undo and Reopen that return an item to Needs review or Suggested stay enabled (FR-RV-05); Undo that would restore a resolved state waits for evidence. A last-known availability older than the TTL counts as unavailable until the evidence fetch (opening the item, or Retry evidence) refreshes it (C9, OV4-14).
-   - **An edited Slack message** cited by a decision shows "Changed since analysis" and puts the decision in the shared queue; the human status stays on its version. A re-read creates a new pending version only if the reading materially changes (R2-1). Otherwise the flag clears only when a person re-confirms, which saves a new non-material version with the fingerprints they were shown (V3, OV-4); a material re-read replaces it with "Changed since confirmed — needs review" (OV-5a, OV4-16). It does not re-queue an impact unless the impact's fact key changed (INV-23).
-   - **Links follow material versions only.** A link decided on version A is flagged "Decision changed since this link was decided" and re-queued when a materially different version becomes current; a non-material successor (a re-confirm) keeps it current (V5, OV-5). Confirm link and Reject carry the decision version the person was shown; a different current version returns 409 CHANGED (OV4-1).
-   - **Commands re-check eligibility.** Every resolving command (Confirm, Not relevant, Dismiss, Confirm link, Reject, Set status) and Undo re-check, inside the command, the reviewed version and the last-known availability within the TTL, and still make zero source calls (C9, OV4-10).
+   - **While evidence is unavailable,** no item of any type can be resolved: Confirm, Not relevant, Dismiss, Confirm link, Reject and Set status are disabled with the reason "Evidence unavailable: retry first" (focusable, `aria-disabled`; DR3-8). Retry evidence is enabled; Remind later stays for impacts; Undo and Reopen that return an item to Needs review or Suggested stay enabled (FR-RV-05); Undo that would restore a resolved state waits for evidence. Availability comes from one `rules/` function over every subject the item cites: unavailable if a cited subject has no current observation (OV5-3) or its `last_failed_at` is later than its `last_checked_at`; expired if its `last_checked_at` is older than the TTL; otherwise available. Item DTOs and commands call the same function (W2). Expired counts as unavailable until the evidence fetch (opening the item, or Retry evidence) refreshes it (C9, OV4-14). Any persona who can see a shared item may refresh its PR evidence (UD-26).
+   - **An edited Slack message** cited by a decision shows "Changed since analysis" and puts the decision in the shared queue; the human status stays on its version. A re-read creates a new pending version only if the reading materially changes (R2-1). Otherwise the flag clears only when a person re-confirms, which saves a new non-material version with the fingerprints they were shown (V3, OV-4); a material re-read replaces it with "Changed since confirmed — needs review", or "Changed since reviewed — needs review" for any other human status (OV-5a, OV4-16, W4). It does not re-queue an impact unless the impact's fact key changed (INV-23).
+   - **Links follow material versions only.** A link decided on version A is flagged "Decision changed since this link was decided" and re-queued when a materially different version becomes current; a non-material successor (a re-confirm) keeps it current (V5, OV-5). Confirm link and Reject carry the decision version and the PR observation the person was shown; a different current one returns 409 CHANGED (OV4-1, OV5-7).
+   - **Commands re-check eligibility.** Every resolving command (Confirm, Not relevant, Dismiss, Confirm link, Reject, Set status) and Undo re-check, inside the command, the reviewed version and the derived availability above, and still make zero source calls (C9, OV4-10, W2).
 10. **Concurrency limits** (config): LLM 4, GitHub 6, Slack 3.
 
 ---
@@ -380,20 +392,23 @@ Unchanged from PC §4.11, plus these rows. The "PR patch missing …" row below 
 |---|---|---|
 | Slack 429/timeout during a catch-up or scan | Partial; "Evidence unavailable" on affected items; the window does not advance | Retry evidence or refresh; nothing from that period is skipped |
 | GitHub 429/timeout during a catch-up | Partial banner line "GitHub couldn't be reached. Slack results are shown."; "Evidence unavailable" on affected items; the window does not advance | Refresh; nothing from that period is skipped (K2) |
-| History pages exceed the per-run cap | Partial banner line "Slack history was too long to read in one catch-up. Refresh continues where it stopped.", with the coverage bound shown (K2) | A later Refresh or Retry with the same key resumes from the in-memory continuation, including inside a partly read slice (after a restart, from `window_start`), and eventually covers the window (R2-6, V6, K1, OV4-4) |
-| Known decision threads exceed the per-run refresh budget | Coverage line: "known decision threads refreshed: N of M"; the run can still be Ready | Oldest observations refresh first; each refresh reads every reply since that thread's last observation (V9) |
+| History pages exceed the per-run cap | Partial banner line "Slack history was too long to read in one catch-up. Refresh continues where it stopped.", with the coverage bound shown (K2) | A later Refresh or Retry with the same key resumes from the in-memory continuation, including inside a partly read slice (after a restart, or when the task's components or mappings changed, from `window_start`), and eventually covers the window; the cursor then moves to the bound of the run that began the continuation, so replies posted in between are read by the next catch-up (R2-6, V6, K1, OV4-4, W1, OV5-2) |
+| Known decision threads exceed the per-run refresh budget | Coverage line: "known decision threads refreshed: N of M"; the run can still be Ready | Least recently attempted first (the later of `last_checked_at` and `last_failed_at`); each refresh re-reads the whole thread: root, every reply, edits and reactions (V9, OV4-2, OV4-3, W-5, OV5-11) |
 | PR patch missing, truncated (its line counts differ from the file's additions/deletions) or not applicable, or it touches the contract while the diff is empty | "Impact uncertain" + PR link; the item stays resolvable | Nothing silently becomes "no change" (R2-2, V10, K-4, OV4-5) |
 | Contract contains an external `$ref` | "Impact uncertain" ("the contract references an external file"); zero file/network reads | Inline the referenced schema in the demo contract (R2-5, V-20) |
 | Late result after a newer observation | Partial banner line "Newer results arrived during this catch-up." with [Refresh]; a card whose explanation was dropped keeps its facts (DR3-3, DR3-4) | Refresh; the cursor didn't move, so the next catch-up re-covers it (R2-3, V1-A) |
 | Process restart mid-run | "Catch-up interrupted: Retry" (`GET /runs/:id` → 404) | Re-run; committed results are reused |
 | Message edited after verification | "Changed since analysis"; the decision stays Confirmed and returns to the shared queue | A person re-confirms, or a material re-read creates a pending version (V3) |
 | Thread changed while someone sets a status | "This thread changed while you were reading. Your status wasn't saved. Review the new reading below." | Choose again on the new reading (OV-4, DR3-5) |
-| Decision changed while someone confirms or rejects a link | 409 CHANGED; the detail reloads with the new reading, as in DR3-5 | Decide the link again on the new reading (OV4-1) |
+| Decision or PR changed while someone confirms or rejects a link | 409 CHANGED; the detail reloads with the new reading, as in DR3-5 | Decide the link again on the new reading (OV4-1, OV5-7) |
 | Stale tab after a facilitator reset | 409 RESET → persona picker | Re-pick persona |
 | Prefilter finds no related thread | "No linked discussion found in scanned threads" | Run "Scan discussions" |
 | Contract file unparsable | Unknown + "Impact uncertain" + PR link | Fix the demo contract |
+| Explanation invalid twice | Rule facts + "Impact uncertain" + Retry | Retry calls `explain_impact` again; a failed assessment is never reused (OV5-13) |
+| Cited evidence never fetched (e.g. a thread in a channel that isn't whitelisted, S-3) | "Evidence unavailable"; resolving actions disabled with their reason | Fix the config, then Retry evidence (OV5-3) |
+| A known thread fails on every refresh | Its items show "Evidence unavailable"; the coverage line shows "N of M" | Other known threads still rotate in, because rotation uses the last attempt (OV5-11) |
 
-**Critical gaps** (no test, no handling, and silent): none remain after the approved fixes, including round 4's (OV4-1, OV4-2, OV4-5, OV4-11).
+**Critical gaps** (no test, no handling, and silent): none remain after the approved fixes, including round 4's (OV4-1, OV4-2, OV4-5, OV4-11) and round 5's (W-1, OV5-2, OV5-7, OV5-9).
 
 ---
 
@@ -426,14 +441,14 @@ PC INV-01…20 are carried, with these changes and additions:
 | INV-12 (amended) | Only `commands/` writes `app` tables. `store/` is importable only by `commands/` (writes) and `queries/` (read-only, R2-4) | lint dependency rule | architecture test |
 | INV-17 (amended) | Every mutation (run or human) checks the reset epoch it echoes | commands | API + golden tests |
 | INV-21 | Decision identity = (channel, root_ts); AI never deletes human state | schema + commands | golden re-run test |
-| INV-22 (amended, round 3) | `last_catchup_at` advances only on an automatic Ready run with full window coverage and no discarded results, to the covered upper bound | commands | golden (Partial keeps window; custom run; resumed retry; discarded result) |
+| INV-22 (amended, rounds 3 and 5) | `last_catchup_at` advances only on an automatic Ready run with full window coverage and no discarded results, to the covered upper bound; after a resumed catch-up, the upper bound of the run that began it (W1, UD-25) | commands | golden (Partial keeps window; custom run; resumed retry; reply posted between a Partial run and its Refresh; discarded result) |
 | INV-23 (amended, round 4) | Impact reviews re-queue only on a fact-key change; decision and link items re-queue as §9 item 9 says (OV4-17) | rules/factKey + commands | golden (typo commit, contract change) |
 | INV-24 | In a catch-up, only prefiltered threads reach the LLM | rules/prefilter | golden (S-4 thread → 0 LLM requests) |
 | INV-25 | One `requestKey()` for cache, fixtures and variants | llm | unit test |
-| INV-26 (amended, round 4) | Resolving commands (Confirm, Not relevant, Dismiss, Confirm link, Reject, Set status) and Undo make no source call (OV4-10) | commands | API test |
+| INV-26 (amended, rounds 4 and 5) | Resolving commands (Confirm, Not relevant, Dismiss, Confirm link, Reject, Set status) and Undo make no source call and use the same derived availability as the item DTO (OV4-10, W2) | commands, rules/availability | API test |
 | INV-27 (amended, R2-3, rounds 3 and 4) | Shared facts and review pointers change only by compare-and-swap against the exact source observations (thread, PR incl. title and body, component files), mapping versions, task component set and epoch analyzed; an identical fingerprint reuses the current observation; an install whose subject moved on during the fetch is refused (OV4-11, OV4-12) | commands, `source_observation` | barrier tests: same-timestamp edit, reaction removal, force-push, PR body edit, delayed fetch, mapping change, component edit, task unlink, two personas on one PR, scan overlapping a catch-up |
 | INV-28 (amended, R2-2, round 3) | Contract changes come from the PR's own patch reverse-applied to the contract at its head, never from the current target branch or `base.sha`; a missing patch or a patch/diff disagreement gives "Impact uncertain" | sources/GitHub, rules/contractDiff | Git fixture: open, merge, squash, rebase and release-branch merge cases and a base-branch edit after the fork all give the PR's own change |
-| INV-29 (amended, round 3) | Any human status, attribution and link decision refers to one immutable decision version (`human_version_id`, `pr_link.decision_version_id`); a materially different reading never inherits them, and a person attests only to evidence they were shown | schema + commands | version A confirmed, contradictory B arrives: A keeps its verifier; B is confirmed only after a new action; a stale `observationId` gets 409 CHANGED, and so does a link review with a stale `decisionVersionId` (OV4-1) |
+| INV-29 (amended, round 3) | Any human status, attribution and link decision refers to one immutable decision version (`human_version_id`, `pr_link.decision_version_id`); a materially different reading never inherits them, and a person attests only to evidence they were shown | schema + commands | version A confirmed, contradictory B arrives: A keeps its verifier; B is confirmed only after a new action; a stale `observationId` gets 409 CHANGED, and so does a link review with a stale `decisionVersionId` or `prObservationId` (OV4-1, OV5-7) |
 | INV-30 | No file or network I/O happens outside `sources/`; contract parsing never resolves external refs | rules config + architecture test | instrumented resolvers record zero reads |
 | INV-31 | Settled spend + outstanding reservations ≤ daily cap at all times | llm + commands | fake-provider race, max output, retry, restart after dispatch |
 | INV-32 | Every personal read and write is scoped to the session persona and epoch | http + commands | cross-persona read, action and undo are denied, with no audit change |
@@ -485,12 +500,12 @@ Design completeness went from 1/10 to 8/10 (every rated pass is now at 8 or abov
 | D9 | **Accessibility Musts** (UD-15):<br>1. Keyboard-reachable core flow in a logical Tab order (task picker → cards → evidence → review buttons); arrow keys move through queue and decision lists; Enter/Space activate; Esc closes panels.<br>2. A visible focus ring: 2px `--accent` outline, 2px offset.<br>3. Landmarks: `nav`, `main`, and the detail panel as `complementary`.<br>4. A polite `aria-live` region announcing stage completion, arriving cards and the end of a run, including the Partial banner.<br>Full screen-reader testing stays a Should. | All screens |
 | D10 | **Study persona lock** (UD-16). In study sessions, the facilitator's reset takes a persona, and the persona chip shows it read-only (no dropdown) until the next reset. Demo/live sessions keep the dropdown. | Enter, header chip, Facilitator |
 | D11 | **Decisions list layout:**<br>• the Decision column takes at least 40% of the list width;<br>• titles clamp to 2 lines (full text in the detail panel);<br>• Status, Linked PRs and Thread render as one-line chips; Status may stack two (DR3-1). | Decisions & links (overrides the cramped mockup columns) |
-| DR3-1 | **Changed decisions in the list:** the Status cell stacks "✓ Confirmed · <name>, <date>" over an amber "⚠ Changed since confirmed" or "⚠ Changed since analysis". | Decisions & links |
+| DR3-1 | **Changed decisions in the list:** the Status cell stacks the human status chip ("✓ Confirmed · <name>, <date>", or the status the person actually chose, e.g. "Marked unresolved · <name>, <date>") over an amber "⚠ Changed since confirmed", "⚠ Changed since reviewed" (any other human status; round-5 D4) or "⚠ Changed since analysis". | Decisions & links |
 | DR3-2 | **Queue counts:** state tabs (Needs review · Remind later · Resolved), with a `FilterChips` row "All N · Impacts N · Links N · Decisions N" for the selected tab; default All; zero-count chips stay visible and disabled; the nav badge equals Needs review. | Review queue |
 | DR3-3 | **One Partial banner:** "Some results may be incomplete:", one line per reason ("Slack couldn't be reached. GitHub results are shown." / "GitHub couldn't be reached. Slack results are shown." / "Slack history was too long to read in one catch-up. Refresh continues where it stopped." / "Newer results arrived during this catch-up."), then "Nothing is skipped: your next catch-up starts from <date>." and one [Refresh]. A no-mapping run states its reason once, in its "Limited task context" card, with no banner line (round-4 D3). | Catch-up |
 | DR3-4 | **Dropped explanation:** the card keeps its rule facts and shows "Explanation not shown: newer data arrived. Refresh to update."; it never moves (D3). | Catch-up |
 | DR3-5 | **409 CHANGED on Set status:** reload the detail, tag the new message, clear Set status (nothing selected), show "This thread changed while you were reading. Your status wasn't saved. Review the new reading below." above Set status, and move focus to it. | Decisions & links |
-| DR3-6 | **Readings as labelled sections:** "✓ Confirmed reading" and "? New AI reading · not verified" are headed sections with a StatusChip, split by a 1px `--border` divider; only the amber notice uses the tinted warning box. | Decisions & links detail (overrides the round-3 mockup's colored boxes) |
+| DR3-6 | **Readings as labelled sections:** "✓ Confirmed reading" (or, for any other human status, the earlier reading headed by that status: "Marked unresolved by <name> · <date>", "Marked not a decision by <name> · <date>" or "Marked superseded by DEC-y by <name> · <date>"; round-5 D4) and "? New AI reading · not verified" are headed sections with a StatusChip, split by a 1px `--border` divider; only the amber notice uses the tinted warning box. | Decisions & links detail (overrides the round-3 mockup's colored boxes) |
 | DR3-7 | **`FilterChips` component** (§13.2); `SegmentedControl` stays for review choices only, with nothing preselected. | Review queue |
 | DR3-8 | **Disabled actions stay reachable:** `aria-disabled="true"` (focusable, activation ignored) with the visible reason "Evidence unavailable: retry first" linked by `aria-describedby`; Retry evidence is the next Tab stop. | All review actions |
 
@@ -536,10 +551,10 @@ These are the shared values every lane uses. A full design system is deferred to
 | Catch-up, no mapping | — | Card: "Limited task context: this task has no mapped components. [Add a mapping] [See all updates]" | — | — | — |
 | AI budget reached | — | — | Banner: "AI analysis is paused for today. Rule facts and All updates still work." Cards keep facts and show "Impact uncertain" | — | — |
 | Decisions & links | Stage strip while scanning | Before any scan: "No decisions found yet. Scan discussions to look for decisions in #backend-api and #frontend." + [Scan discussions] | "Slack couldn't be reached. [Retry]" | Decision list (D11, DR3-1) | "Some channels couldn't be read: #x" |
-| Decision detail, changed reading | — | — | 409 CHANGED: the DR3-5 notice, reload, Set status cleared, focus on the notice | Header → quoted messages (new ones tagged "New since confirmed") → ✓ Confirmed reading ("Confirmed by <name> · <date>") → amber notice "The thread changed after <name> confirmed it. Review the new reading." → ? New AI reading · not verified → "Set status for the new reading" (nothing selected) → Linked PRs (DR3-6) | Edited cited message: "Changed since analysis" on the decision and beside the edited message; clears only when a person re-confirms, or a material re-read replaces it with "Changed since confirmed" (V3, OV4-16) |
-| Linked PR row and Link queue item | — | — | 409 CHANGED on Confirm link / Reject: the detail reloads with the new reading, as in DR3-5 (OV4-1) | For a confirmed decision whose current reading is materially newer, the link headline reads "Decision changed since confirmed: check this link" (V4, K-5) | "Confirmed for the earlier reading" or "Rejected for the earlier reading", following the stored human state, + "⚠ Decision changed since this link was decided"; Confirm link / Reject bind to the new reading shown (V5, OV4-7) |
+| Decision detail, changed reading | — | — | 409 CHANGED: the DR3-5 notice, reload, Set status cleared, focus on the notice | Header → quoted messages (new ones tagged "New since confirmed") → ✓ Confirmed reading ("Confirmed by <name> · <date>") → amber notice "The thread changed after <name> confirmed it. Review the new reading." → ? New AI reading · not verified → "Set status for the new reading" (nothing selected) → Linked PRs (DR3-6). For any other human status, the earlier reading is headed by that status ("Marked unresolved by <name> · <date>" and the like) and the notice reads "The thread changed after <name> reviewed it. Review the new reading." (W4) | Edited cited message: "Changed since analysis" on the decision and beside the edited message; clears only when a person re-confirms, or a material re-read replaces it with "Changed since confirmed" or "Changed since reviewed" (V3, OV4-16, W4) |
+| Linked PR row and Link queue item | — | — | 409 CHANGED on Confirm link / Reject (the decision or the PR changed): the detail reloads with the new reading, as in DR3-5 (OV4-1, OV5-7) | For a confirmed decision whose current reading is materially newer, the link headline reads "Decision changed since confirmed: check this link" (V4, K-5) | "Confirmed for the earlier reading" or "Rejected for the earlier reading", following the stored human state, + "⚠ Decision changed since this link was decided"; Confirm link / Reject bind to the new reading shown (V5, OV4-7) |
 | Review queue | List skeleton | "Nothing needs review." | — | State tabs + `FilterChips` (DR3-2) + item list + detail with item header (D2) | — |
-| Evidence panel | Inline skeleton | — | "Evidence unavailable [Retry evidence]"; Confirm, Not relevant, Dismiss, Confirm link, Reject and Set status disabled with the reason "Evidence unavailable: retry first" (focusable, DR3-8); Remind later stays for impacts; Undo and Reopen back to Needs review or Suggested stay enabled (V1-C, K-12). A last-known availability older than the TTL counts as unavailable until opening the item or Retry evidence refreshes it (OV4-14) | Excerpt + "Open original (needs access)" | "Changed since analysis: check it again before confirming." |
+| Evidence panel | Inline skeleton | — | "Evidence unavailable [Retry evidence]"; Confirm, Not relevant, Dismiss, Confirm link, Reject and Set status disabled with the reason "Evidence unavailable: retry first" (focusable, DR3-8); Remind later stays for impacts; Undo and Reopen back to Needs review or Suggested stay enabled (V1-C, K-12). An expired item (its last successful fetch is older than the TTL) counts as unavailable until opening the item or Retry evidence refreshes it, and evidence never fetched counts as unavailable (OV4-14, W2, OV5-3) | Excerpt + "Open original (needs access)" | "Changed since analysis: check it again before confirming." |
 | Any save | Button spinner, disabled | — | Conflict: "Alex changed this at 14:02. Reloaded." · Reset: full screen "This session was reset by the facilitator. Pick a persona to continue." · Network: "Couldn't save. [Retry]" | Inline "Confirmed by you · Undo" | — |
 
 ---
@@ -590,7 +605,7 @@ Test layers (as in PC §4.14):
 | Confirm version A, then introduce contradictory B in the same thread. Rescan, reload, inspect the link and undo a later action: A keeps its verifier and evidence; B is confirmed only after a new action on B. A typo edit keeps Confirmed and shows "Changed since analysis" until a re-confirm; a stale `observationId` gets 409 CHANGED; Unresolved and Not a decision bind to a version; undo-latest skips system version events | golden (R2-1 P0, V3, OV-4, V-15, V-21) |
 | First catch-up, warm catch-up, scan, budget refusal and interruption all complete using only the published `queries/` and named commands; the module graph is acyclic; http → queries is allowed, http → store and pipeline → store are denied, and `installObservation` is the only extra pipeline command | architecture + golden (R2-4, V-12, V-13) |
 | A contract with only local fragments resolves; one with external refs gives "Impact uncertain" with its reason and zero file/network reads | unit with instrumented resolvers (R2-5, V-20) |
-| An unthreaded new proposal, an old referenced thread, and more history than one run can read (relevant item on the last page): eventual discovery, truthful Partial coverage, bounded calls. Retry twice with a restart between: full coverage, cursor at the last upper bound, no gap. 11 known threads with a budget of 10 and an intervening custom run: the automatic run is Ready and every thread is read within two runs | golden (R2-6, V6, V9) |
+| An unthreaded new proposal, an old referenced thread, and more history than one run can read (relevant item on the last page): eventual discovery, truthful Partial coverage, bounded calls. Retry twice with a restart between: full coverage, cursor at the upper bound of the first run after the restart (the run that began the continuation the last Retry completed; W1), no gap. 11 known threads with a budget of 10 and an intervening custom run: the automatic run is Ready and every thread is read within two runs | golden (R2-6, V6, V9) |
 | From a Monday cursor, a Friday-only custom run and then an automatic run: the Tuesday item appears. Also a first-ever custom run (it persists `window_start`), and a custom run overlapping an automatic one | golden (R2-7, V-17) |
 | Two overlapping tasks with disjoint windows, restart, reload each latest view: exact membership, order, freshness and coverage (incl. empty and Partial runs); a superseded run and an explain run never overwrite the saved view | golden (R2-8, V-19, OV-8) |
 | One item of each type (incl. a decision without a PR), two personas: per-state counts with a per-type breakdown and destinations correct; a shared resolution updates both queues | golden + API (R2-9, V2-A) |
@@ -603,7 +618,7 @@ Test layers (as in PC §4.14):
 | A link rejected on version A re-queues with B's judgment when B is materially different, and the rejection stays in history; a confirmed link on A is flagged, not final; a re-confirm (non-material) keeps links current | golden (V5, OV-5, UD-23) |
 | A rules-version or prompt/model change re-checks an idle PR outside the window; only the rules-version change re-queues reviews | golden (OV-10) |
 | A changed decision shows the same state on the Status cell, the Catch-up discussion row, the link headline and the queue item; the Partial banner lists each reason once with one [Refresh]; a dropped explanation keeps the card's facts without moving it; `FilterChips` counts per state and type; the 409 CHANGED notice clears Set status and takes focus | golden/E2E + component (V4, DR3-1…DR3-7) |
-| After a page-cap Partial, a [Refresh] (a new run with a new upper bound) resumes the bookmark, reads only the uncovered slices plus newer ones, and lands the cursor on its own bound. With one slice larger than a run's page cap and the relevant thread on its last page, Refresh resumes inside the slice | golden (K1, OV4-4) |
+| After a page-cap Partial, a [Refresh] (a new run with a new upper bound) resumes the bookmark, reads only the uncovered slices plus newer ones, and lands the cursor on the bound of the run that began the continuation. With one slice larger than a run's page cap and the relevant thread on its last page, Refresh resumes inside the slice | golden (K1, OV4-4, W1) |
 | 11 known threads with unchanged content and a budget of 10: every thread is refreshed within two runs. After the raw cache expires, an edit to an older cited reply (no new reply) is found by a normal catch-up and shows "Changed since analysis" | golden (OV4-2, OV4-3) |
 | The Partial banner shows "GitHub couldn't be reached. Slack results are shown." and the page-cap line, each once with one [Refresh]; a no-mapping run shows only its card | golden + component (K2) |
 | An outdated mapping shows "Dependency not verified" although `verified_version = mapping_version`; verifying a mapping after its assessment exists clears the label with no re-analysis | golden (K-2) |
@@ -617,15 +632,30 @@ Test layers (as in PC §4.14):
 | Every resolving command rejects when the last-known availability is unavailable or older than the TTL, with zero source calls | API (OV4-10, OV4-14) |
 | Barrier: the older fetch is delayed before it returns; its install is refused and the run ends Partial. A PR body edit that adds DEC-n makes a new PR observation and discards a run that analyzed the old body | golden barrier (OV4-11, OV4-12) |
 | Superseded without `supersededBy` is refused; with it, the decision shows "Superseded by DEC-y" | API (OV4-15) |
+| Partial at U1; a reply posted between U1 and U2 on a thread that isn't a known decision, whose root is in a finished slice; Refresh at U2 completes the window: the cursor lands on U1, and the next catch-up shows the reply | golden (W1, UD-25) |
+| Partial with component set {A}; B is linked to the task; Refresh discards the continuation, reads from `window_start` and finds a thread about B in a slice the first run read | golden (OV5-2) |
+| Budget 1 and one known thread that always fails: every other known thread is refreshed in turn, and the failing thread's items show "Evidence unavailable" | golden (OV5-11) |
+| A failed fetch of the PR behind a link: Confirm link and Reject are refused with zero source calls, and the link DTO shows "Evidence unavailable" with the same actions the API allows; the same for a decision's thread and an impact's component files. Past the TTL the item is expired, and `GET /api/evidence` re-fetches and returns same, changed or unavailable | API + component (W2, W-6) |
+| S-3 before any successful thread fetch: the impact is "Evidence unavailable" and Confirm is refused with zero source calls | API (OV5-3) |
+| A teammate with no related task refreshes an expired shared link's PR evidence and can then resolve it | API (W3, UD-26) |
+| Opening a citation at an older component commit records availability only; the component's current observation stays at head | golden (OV5-5) |
+| After the raw cache expires, an unrelated new reply leaves "Changed since analysis" off, and an edit to a cited message turns it on | golden (OV5-4) |
+| Mark A Unresolved, then a material B arrives: the detail and the Status cell show "Marked unresolved by <name>" and "Changed since reviewed", never "Confirmed" | golden + component (W4) |
+| A link confirmed on A, material B arrives, cap 1: the pair (B, PR) is judged once, into the `ai_*` columns with `judged_at` set; a no-suggestion outcome leaves `state = confirmed`; the next run judges the pair behind it | golden (W-3) |
+| A pair judged `not_suggested`, then the PR body gains DEC-n: the next catch-up suggests the link at High | golden (OV5-6) |
+| A push to the PR while its link is open: Confirm link with the old `prObservationId` returns 409 CHANGED and binds nothing | API (OV5-7) |
+| A link confirmed on A, then a non-material re-confirm A': the link stays Resolved for both personas, and counts don't change | golden + API (OV5-12) |
+| A merge with an unchanged head installs a new PR observation; the card reads "Affects main · merged" with no review re-opened, and the reused explanation contains no PR-state or classification words | golden + Git fixture (OV5-10, W5) |
+| Invalid output twice gives a `failed` assessment; Retry with unchanged inputs calls `explain_impact` again and succeeds | golden (OV5-13) |
 | `judge_link` quality on S-1 / S-2 / the 5b pair | eval (Increment 2) |
 
 **Tests dropped from PC:** NDJSON stream framing (D9) and arbitrary-event undo (D10).
 
-The QA test plan is at `~/.gstack/projects/Final_Project/karthikeyank-unknown-eng-review-test-plan-20261128-210935.md` (local to the reviewer's machine). Round 3 added `~/.gstack/projects/Final_Project/karthikeyank-unknown-eng-review-test-plan-20261128-234634.md`, and round 4 added `~/.gstack/projects/Final_Project/karthikeyank-main-eng-review-test-plan-20261129-043637.md`.
+The QA test plan is at `~/.gstack/projects/Final_Project/karthikeyank-unknown-eng-review-test-plan-20261128-210935.md` (local to the reviewer's machine). Round 3 added `~/.gstack/projects/Final_Project/karthikeyank-unknown-eng-review-test-plan-20261128-234634.md`, round 4 added `~/.gstack/projects/Final_Project/karthikeyank-main-eng-review-test-plan-20261129-043637.md`, and round 5 added `~/.gstack/projects/Final_Project/karthikeyank-docs-plan-review-rounds-3-4-eng-review-test-plan-20261129-074539.md`.
 
 ---
 
-## 15. Requirement amendments (UD-8…UD-24; RA is now v1.5)
+## 15. Requirement amendments (UD-8…UD-26; RA is now v1.6)
 
 | UD | Requirement | Change | Decision |
 |---|---|---|---|
@@ -640,12 +670,14 @@ The QA test plan is at `~/.gstack/projects/Final_Project/karthikeyank-unknown-en
 | UD-16 | FR-ID-02 | In study sessions the facilitator sets and locks the persona; demo/live sessions keep persona selection | design D10 |
 | UD-17 | NFR-PR-01 | Bounded exception to "fetch only within the window": in allowlisted channels only, CAAC may read thread starts up to 30 days before the window, replies of known decision threads, and threads explicitly referenced by candidate PRs, so replies on older threads aren't missed. Content sent to the model stays prefiltered | round-2 Q4 (R2-6) |
 | UD-18 | NFR-TR-04, §12 S-1 | Cited field use is a per-task signal shown on the change card; it never changes the shared link score. S-1 reaches High from E + O | round-3 eng D7 (R2-15) |
-| UD-19 | SM-1, FR-DL-12 | A materially changed confirmed decision stays Confirmed, flagged "Changed since confirmed — needs review" (Must); an edited cited message flags "Changed since analysis" until re-confirmed | round-3 eng D8 (V3, V4) |
+| UD-19 | SM-1, FR-DL-12 | A materially changed confirmed decision stays Confirmed, flagged "Changed since confirmed — needs review" (Must); an edited cited message flags "Changed since analysis" until re-confirmed, or until a material re-read replaces it with "Changed since confirmed" (OV-5a, W-8) | round-3 eng D8 (V3, V4) |
 | UD-20 | FR-IE-10, FR-SRC-01 | The contract diff uses the PR's own patch (base side → head); the adapter also reads the base branch | round-3 eng D8, D10 (V10) |
 | UD-21 | SM-5 | Editing a verified mapping's path, endpoint or response identifier makes it Not verified; an uninspectable head leaves the status unchanged | round-3 eng D8 (V1-B, V-25) |
 | UD-22 | FR-EV-06, §12 S-5, §13 | The study log records "expanded full evidence"; inline-excerpt use comes from think-aloud; detection is reported separately | round-3 eng D8 (R2-17) |
 | UD-23 | SM-2 | A rejected link may be suggested again when the decision changes materially; the rejection stays in history | round-3 eng D11 (V5) |
 | UD-24 | NFR-PR-01 | Bounded GitHub exception to "fetch only within the window": in the whitelisted repo only, CAAC may also re-read PRs that already have a stored assessment or link for the persona's tasks (PR object, files patch, the contract and the mapped component files at head), so stored results stay current. What the model receives is unchanged | round-4 eng D5 (K4, OV4-13) |
+| UD-25 | SM-6 | After a catch-up resumed across runs, the cursor moves to the start time (upper bound) of the run that began the resume, not of the run that completed it, so replies posted in between are read by the next catch-up | round-5 eng D1 (W1) |
+| UD-26 | NFR-PR-01 | Widens UD-24: in the whitelisted repo only, CAAC may re-read any PR that already has a stored assessment or link (PR object, files patch, the contract and the mapped component files at head), for any persona who can see the item, so whoever reviews shared evidence can refresh it. What the model receives is unchanged | round-5 eng D3 (W3, OV5-8) |
 
 ---
 
@@ -686,7 +718,7 @@ The QA test plan is at `~/.gstack/projects/Final_Project/karthikeyank-unknown-en
 | WP0 contracts: DTOs, SM tables, ports, schema, requestKey, fact key, epoch, allowedActions | `shared/`, `server/rules` (SM tables), `server/store` (schema) | — |
 | E-6 host check + E-1 live Slack smoke | deploy config, `scripts/` | — (the Slack port contract freezes after E-1) |
 | WP1 sources (fixture first; thread discovery with known-thread rotation, digests, per-thread/PR evidence, PR files patch, component observations) | `server/sources` | WP0 |
-| WP2 rules (patch-derived contract diff, external-ref walk, receiver-traced citations, prefilter incl. known PRs, fact key, confidence table) | `server/rules` | WP0 |
+| WP2 rules (patch-derived contract diff, external-ref walk, receiver-traced citations, prefilter incl. known PRs, fact key, confidence table, evidence availability from per-subject fetch outcomes) | `server/rules` | WP0 |
 | WP3 LLM gateway, fixture replay, variants 5a/5b | `server/llm` | WP0 |
 | WP4 commands + queries: audit, undo-latest (human events), reset, observation install and compare-and-swap (thread, PR, component; task component set), decision versions with `human_version_id`, link re-queue on material versions, spend reservations, owner scoping, typed queue projection with per-state counts | `server/commands`, `server/queries`, `server/store` | WP0 |
 | WP6 client (in-app evidence, allowedActions, polling, round-3 states in §13.3, `FilterChips`, focusable disabled actions) | `client/` | WP0 |
@@ -753,7 +785,7 @@ Unverified premises are carried from the review: Safari third-party cookies, fre
 | FR-CU-05 | PIPE, RULES | Tg | =PC |
 | FR-CU-06 | HTTP /updates, UI | D, Tg | =PC |
 | FR-CU-07 | UI, HTTP /runs, ST catchup_state.last_view_json, OPS catchup_run | D, Ta, Tg | D9, D13, R2-8, V9, V-19, OV-8 |
-| FR-CU-08 | ST catchup_state, CMD, PIPE | Tg | D13, OVC6, R2-7, V6, V-17 |
+| FR-CU-08 | ST catchup_state, CMD, PIPE | Tg | D13, OVC6, R2-7, V6, V-17, W1, OV5-2 (UD-25) |
 | FR-CU-09 | PIPE, UI | Tg | §13.3 copy (design D4) |
 | FR-DM-01 | ST component_endpoint, CMD | Ta | D20 (UD-13) |
 | FR-DM-02 | ST component_path | Ta | =PC |
@@ -763,7 +795,7 @@ Unverified premises are carried from the review: Safari third-party cookies, fre
 | FR-DM-06 | ST (verified_version, mapping_version), UI, VOC | Tu, I, Tg | R2-16, V1-B (UD-21) |
 | FR-DM-07 | PIPE, SRC tree@head, CMD | Tg | D5, R2-16, V-25 (UD-21) |
 | FR-DM-08 | RULES, PIPE | Tg | =PC |
-| FR-IE-01 | PIPE, RULES, LLM explain_impact | D, Tg | =PC |
+| FR-IE-01 | PIPE, RULES, LLM explain_impact | D, Tg | W5 (no PR state or classification in the input) |
 | FR-IE-02 | SRC GitHub (PR head + files patch), RULES contract diff (patch-derived base, external-ref walk) | Tu, E-2, Git fixture repo | R2-2, R2-5, V10, V-20, OV4-5 |
 | FR-IE-03 | RULES citations (component commit + path) | Tu, Tg | C4, D20, R2-2 |
 | FR-IE-04 | LLM fixed action list, UI advisory list | D, Tu | design D1 |
@@ -772,29 +804,29 @@ Unverified premises are carried from the review: Safari third-party cookies, fre
 | FR-IE-07 | UI evidence panel, HTTP /evidence | D | C7 |
 | FR-IE-08 | SRC (no writes), VOC | I, Tx | =PC |
 | FR-IE-09 | PIPE runs, HTTP | Tx, Ta | D7, D9 (UD-8) |
-| FR-IE-10 | ST assessment, RULES fact key, CMD | Tg | D14, OVC3, OVC4, OV-10, OV4-9 (UD-9, UD-20, UD-24) |
+| FR-IE-10 | ST assessment, RULES fact key, CMD | Tg | D14, OVC3, OVC4, OV-10, OV4-9, OV5-13 (UD-9, UD-20, UD-24) |
 | FR-IE-11 | PIPE run snapshot, UI polling | D, Ta | D9 |
-| FR-IE-12 | RULES (derived at read) | Tu | OVC4 |
+| FR-IE-12 | RULES (derived at read), ST source_observation (`pr_state`, `base_ref`) | Tu, Tg | OVC4, OV5-10 |
 | FR-DL-01 | PIPE, SRC discovery, LLM extract_decisions | Tg, D, E-4 | D7, D8, C3, R2-6, V9, V2-B |
 | FR-DL-02 | ST ai_status/human_status, RULES SM-1 | Tu | =PC |
-| FR-DL-03 | LLM closed vocabulary, CMD, ST decision_version (human_version_id), VOC | Tu, Tg | D11, R2-1, V3, V4, OV-4 |
+| FR-DL-03 | LLM closed vocabulary, CMD, ST decision_version (human_version_id), VOC | Tu, Tg | D11, R2-1, V3, V4, OV-4, W4 |
 | FR-DL-04 | ST decision_version.evidence_json (IDs + digests), SRC, HTTP /evidence | Tu, Tg | C5, R2-1 |
-| FR-DL-05 | PIPE (incl. re-linking known PRs), RULES pair-wide signals, LLM judge_link | D, Tg, Ev | judge_link eval, R2-14, R2-15, V5, OV-2, K3 (UD-23) |
+| FR-DL-05 | PIPE (incl. re-linking known PRs), RULES pair-wide signals, LLM judge_link | D, Tg, Ev | judge_link eval, R2-14, R2-15, V5, OV-2, K3, W-3, OV5-6 (UD-23) |
 | FR-DL-06 | RULES confidence | Tu | V12 (E is always High) |
 | FR-DL-07 | UI, HTTP /links | I | =PC |
 | FR-DL-08 | RULES headline, VOC | Tu, Tg | =PC |
-| FR-DL-09 | HTTP, CMD, AUD | D, Ta | OV4-1 (binds the displayed decision version) |
+| FR-DL-09 | HTTP, CMD, AUD | D, Ta | OV4-1, OV5-7 (binds the displayed decision version and PR observation) |
 | FR-DL-10 | HTTP, CMD, AUD | Ta | D10, OV4-15 (`supersededBy`) |
 | FR-DL-11 | HTTP POST /links, UI | D | =PC (Should) |
-| FR-DL-12 | LLM, SRC discovery, derived flags | Tg | C3, D8, V4, OV4-2, OV4-16 (UD-19: the changed-confirmation flag is Must) |
+| FR-DL-12 | LLM, SRC discovery, derived flags | Tg | C3, D8, V4, OV4-2, OV4-16, OV5-4, W4 (UD-19: the changed-confirmation flag is Must) |
 | FR-DL-13 | CMD, UI | D | =PC (Should) |
 | FR-RV-01 | QUERIES typed queue projection, HTTP /review-queue, UI | D, Tg | R2-9, V2-A, DR3-2 |
 | FR-RV-02 | CMD submitSuggestions | Tg | D5 |
-| FR-RV-03 | HTTP /evidence, SRC, UI | D | C7, C9 |
+| FR-RV-03 | HTTP /evidence, SRC, RULES availability, UI | D, Ta | C7, C9, W2 |
 | FR-RV-04 | CMD, RULES SM tables, allowedActions | Tu, Ta | C10 |
 | FR-RV-05 | AUD, CMD | Ta, Tg | D10, V1-C, V-21 |
-| FR-RV-06 | PIPE, HTTP evidence retry, CMD eligibility | Tg, Ta | C9, R2-10, V1-C (nothing resolves while unavailable; Undo/Reopen allowed), OV4-10, OV4-14 |
-| FR-RV-07 | HTTP, AUD, QUERIES counts | D, Tg | V2-A (per-state counts), OV4-8 |
+| FR-RV-06 | PIPE, HTTP evidence retry, CMD eligibility, RULES availability | Tg, Ta | C9, R2-10, V1-C (nothing resolves while unavailable; Undo/Reopen allowed), OV4-10, OV4-14, W2, OV5-3 |
+| FR-RV-07 | HTTP, AUD, QUERIES counts | D, Tg | V2-A (per-state counts), OV4-8, OV5-12 |
 | FR-RV-08 | SRC (no writes), VOC | I, Tx | =PC |
 | FR-RV-09 | CMD, lazy snooze | Tu | "tomorrow" = 09:00 browser TZ |
 | FR-RV-10 | ST scoping, HTTP/CMD owner checks | Ta | R2-11 |
@@ -802,7 +834,7 @@ Unverified premises are carried from the review: Safari third-party cookies, fre
 | FR-SRC-02 | SRC Slack | Tu, E-1 | C3, D19 |
 | FR-SRC-03 | CFG, SRC guards | I | D12 (UD-11) |
 | FR-SRC-04 | CFG | I | =PC |
-| FR-SRC-05 | ST unique keys, CMD compare-and-swap | Tg | D8, R2-3, V1-A, OV-1, OV4-11, OV4-12 |
+| FR-SRC-05 | ST unique keys, CMD compare-and-swap | Tg | D8, R2-3, V1-A, OV-1, OV4-11, OV4-12, OV5-5 |
 | FR-ID-01 | HTTP session, limiter | Ta | per-IP limit tuned |
 | FR-ID-02 | HTTP, UI, cookie, Facilitator reset | D, Ta | design D10 (UD-16), R2-11 (server-enforced lock) |
 | FR-ID-03 | CFG roster | I | =PC |
@@ -829,7 +861,7 @@ Unverified premises are carried from the review: Safari third-party cookies, fre
 | NFR-TR-06 | INV-02 | Tg | D11 |
 | NFR-SF-01 | SRC ports, tokens | I, Tx | =PC |
 | NFR-SF-02 | — | I | =PC |
-| NFR-PR-01 | SRC guards, RULES prefilter | I, Tg | C6, UD-17 (bounded lookback), UD-24 (tracked PRs outside the window) |
+| NFR-PR-01 | SRC guards, RULES prefilter | I, Tg | C6, UD-17 (bounded lookback), UD-24 (tracked PRs outside the window), UD-26 (any persona who can see a shared item) |
 | NFR-PR-02 | LLM redaction | Tu, E-7 | =PC |
 | NFR-PR-03 | ST schema (IDs and digests only); hand-written fixtures only | Tx canary, I | C5, R2-13 |
 | NFR-PR-04 | DOC README | I | =PC |
@@ -842,7 +874,7 @@ Unverified premises are carried from the review: Safari third-party cookies, fre
 | NFR-CO-01 | no scheduler (INV-16) | Tx | UD-8 |
 | NFR-CO-02 | LLM input builders | I, Tu | =PC |
 | NFR-CO-03 | OPS llm_ledger, catchup_run | A | =PC |
-| NFR-RL-01 | PIPE source isolation, card flags, coverage bound | Tg | OVC6, R2-6, V1-A, V9, DR3-3, DR3-4, K1, K2 |
+| NFR-RL-01 | PIPE source isolation, card flags, coverage bound | Tg | OVC6, R2-6, V1-A, V9, DR3-3, DR3-4, K1, K2, W1, OV5-11 |
 | NFR-RL-02 | FIX, laptop image | D | D6 |
 | NFR-RL-03 | LLM gateway | Tu | =PC |
 | NFR-US-01 | UI | I | =PC |
@@ -879,7 +911,7 @@ Owner decisions on 2026-11-28:
 - **Q3:** while evidence is unavailable, only Retry and Remind later (partly reopened in round 3: Undo and Reopen toward Needs review stay enabled, and the rule covers every item type; §22 V1-C).
 - **Q4:** a bounded lookback exception in NFR-PR-01 (UD-17).
 
-The correction text is normative in the sections listed. **Round 3 (§22) refines R2-1, R2-2, R2-3, R2-4, R2-5, R2-6, R2-7, R2-8, R2-9, R2-10, R2-12, R2-13, R2-14, R2-15, R2-16 and R2-17, and round 4 (§23) refines some of them again; where they differ, the later section wins.**
+The correction text is normative in the sections listed. **Round 3 (§22) refines R2-1, R2-2, R2-3, R2-4, R2-5, R2-6, R2-7, R2-8, R2-9, R2-10, R2-12, R2-13, R2-14, R2-15, R2-16 and R2-17, and rounds 4 (§23) and 5 (§24) refine some of them again; where they differ, the later section wins.**
 
 | ID | Sev | Finding | Correction | Where |
 |---|---|---|---|---|
@@ -911,7 +943,7 @@ The round-3 eng review checked §21 against the rest of this document and RA v1.
 - swagger-parser 13.1.0: `{resolve: {external: false}}` is the right option, and it leaves external `$ref`s in place without an error (hence the explicit walk in §6).
 - A local Git fixture: after a merge, merge-base(main, head) = head; reverse-applying the PR's own patch to the contract at head recovered the exact fork-point contract.
 
-The owner chose the recommended option on every round-3 question except D13, where the edit was tracked in `TODOS.md` (since applied as TODO-R3). The correction text is normative in the sections listed; round 4 (§23) refines some of it.
+The owner chose the recommended option on every round-3 question except D13, where the edit was tracked in `TODOS.md` (since applied as TODO-R3). The correction text is normative in the sections listed; rounds 4 (§23) and 5 (§24) refine some of it.
 
 | ID | Finding | Correction | Where |
 |---|---|---|---|
@@ -924,7 +956,7 @@ The owner chose the recommended option on every round-3 question except D13, whe
 | V3 | R2-1 and R2-10 disagreed on edited messages | "Changed since analysis"; the confirmation stays; a new version only on a material re-read or a person's re-confirm | §1, §4, §8, §9 item 9, §10, §13, §14 |
 | V4 | No display rule for a confirmed decision with a newer reading | Confirmed stays on top with "Changed since confirmed — needs review" (DR3-1, DR3-6) | §1, §13 |
 | V5, V11 | Link decisions carried over to a materially different version | Flag and re-queue on a material version; the AI's judgment goes in `ai_*` columns; UD-23 | §4, §9, §13, §14, §15 |
-| V6, V9 | The resume bookmark had no home; an exhausted thread budget blocked Ready forever | In-memory continuation keyed by the exact window (refined in §23: K1 drops the upper bound from the key); budget rotation without Partial; cursor to the covered upper bound | §1, §4, §5, §10, §12, §14 |
+| V6, V9 | The resume bookmark had no home; an exhausted thread budget blocked Ready forever | In-memory continuation keyed by the exact window (refined in §23: K1 drops the upper bound from the key; and in §24: W1 moves the cursor to the bound of the run that began the continuation); budget rotation without Partial; cursor to the covered upper bound | §1, §4, §5, §10, §12, §14 |
 | V7 | R2-15 changed S-1's expected signals without a UD | UD-18 | §15, RA |
 | V8 | RA wasn't amended for R2-1, R2-2, R2-16 and R2-17 | UD-19…UD-22 | §15, RA |
 | V12 | "High = E" and "Medium = E with S unrelated" both matched | E is always High, with a "signals disagree" flag | §6, §14 |
@@ -938,9 +970,9 @@ The owner chose the recommended option on every round-3 question except D13, whe
 
 ## 23. Round-4 corrections (eng review, 2026-11-29)
 
-The round-4 eng review checked §22 against the rest of this document and RA v1.4: 26 issues (K-1…K-18) plus 17 Codex outside-voice findings (OV4-1…OV4-17), each verified and each with an owner-approved disposition. Full record: `docs/architecture/plan-review-2026-11-28.md` ("Eng review round 4", "Decision ledger (round 4)"). A static read of jsdiff 9.0.0 confirmed that `parsePatch` accepts GitHub's header-less hunks and that `reversePatch` and `applyPatch` are exported; it was not executed.
+The round-4 eng review checked §22 against the rest of this document and RA v1.4: 18 findings (K-1…K-18) and 8 test gaps, plus 17 Codex outside-voice findings (OV4-1…OV4-17), each verified and each with an owner-approved disposition. Full record: `docs/architecture/plan-review-2026-11-28.md` ("Eng review round 4", "Decision ledger (round 4)"). A static read of jsdiff 9.0.0 confirmed that `parsePatch` accepts GitHub's header-less hunks and that `reversePatch` and `applyPatch` are exported; it was not executed.
 
-The owner chose the recommended option on every round-4 question (D2–D6). The correction text is normative in the sections listed; where it differs from §21 or §22, §23 wins.
+The owner chose the recommended option on every round-4 question (D2–D6). The correction text is normative in the sections listed; where it differs from §21 or §22, §23 wins. Round 5 (§24) refines some of it.
 
 | ID | Finding | Correction | Where |
 |---|---|---|---|
@@ -956,7 +988,8 @@ The owner chose the recommended option on every round-4 question (D2–D6). The 
 | K-7 | OV-7's `task_version` became a digest without a note | Recorded; unlinking discards the run's remaining cards | §4, §22 |
 | K-9…K-16 | Doc-sync errors in the round-3 text | §22's D13 sentence; RA glossary Reject (UD-23); no `pr_base_sha`; Undo "or Suggested"; the explain-run `runId`; one coverage string; prefilter wording and cap; §21 refine list, FR-DM-07, the D9 live region, V12 "on every surface" | §4, §5, §13, §14, §20, §21, §22, RA |
 | OV4-1 | A link could be confirmed for a decision version the person never saw | Link review carries `decisionVersionId`; 409 CHANGED | §1, §4, §8, §9, §10, §12, §13.3, §14, §20 |
-| OV4-2, OV4-3 | Known-thread refresh missed edits to older replies; unchanged threads could starve one thread | Whole-thread re-read; rotation by `last_checked_at` | §1, §4, §5, §9, §14 |
+| OV4-7 | A link rejected on an older reading was labelled "Confirmed for the earlier reading" | "Confirmed for the earlier reading" or "Rejected for the earlier reading", following the stored human state (row added in round 5, W-7) | §13.3, §14 |
+| OV4-2, OV4-3 | Known-thread refresh missed edits to older replies; unchanged threads could starve one thread | Whole-thread re-read; rotation by `last_checked_at` | §1, §4, §5, §9, §10 (round 5, W-5), §14 |
 | OV4-8 | Resolved shared items had no projection | Resolved membership defined | §4, §14, §20 |
 | OV4-9 | A prompt or model change reused the old explanation | Stage 5 regenerates the explanation and keeps review states | §1, §5, §14, §20 |
 | OV4-10, OV4-14 | Only Confirm and Undo re-checked eligibility; "expired" evidence had no outcome | Every resolving command re-checks; availability older than the TTL counts as unavailable | §1, §8, §9, §12, §13.3, §14, §20 |
@@ -965,3 +998,36 @@ The owner chose the recommended option on every round-4 question (D2–D6). The 
 | OV4-17 | INV-23 forbade decision and link re-queues | "Impact reviews re-queue only on a fact-key change" | §12 |
 
 **Still unverified:** live Slack and GitHub behavior (E-1, E-8, including GitHub's real truncation shape and `per_page` effects), deployed latency (E-3, E-6), and a runtime run of jsdiff on a real GitHub patch.
+
+---
+
+## 24. Round-5 corrections (eng review, 2026-11-29)
+
+The round-5 eng review checked §23 against the rest of this document and RA v1.5: 8 findings (W-1…W-3, W-5…W-9) and 9 test gaps, plus 13 Codex outside-voice findings (OV5-1…OV5-13; 12 accepted, OV5-1 rejected as UD-17's approved lookback bound), each with an owner-approved disposition. Two findings were suppressed at low confidence (W-4, W-10). Full record: `docs/architecture/plan-review-2026-11-28.md` ("Eng review round 5", "Decision ledger (round 5)").
+
+The owner chose the recommended option on every round-5 question (D1–D6). The correction text is normative in the sections listed; where it differs from §21, §22 or §23, §24 wins.
+
+| ID | Finding | Correction | Where |
+|---|---|---|---|
+| W1 (D1) | A Refresh skipped already-read slices but moved the cursor to its own bound, so replies posted in between on threads in those slices were never read | The continuation keeps the upper bound of the run that began it; a run that completes coverage from it moves the cursor to that bound. UD-25 (RA v1.6) | §1, §4, §5, §10, §12, §14, §15, §20, RA |
+| W2 (D2) | Commands couldn't re-check availability: nothing stored it for links and decisions, nor its age for impacts | Fetch outcomes per subject (`last_checked_at`, new `last_failed_at`); one `rules/` function derives available, unavailable or expired for item DTOs and commands; `review_item.evidence_status` dropped | §1, §4, §8, §9, §12, §13.3, §14, §20 |
+| W3 (D3) | UD-24 allowed out-of-window PR re-reads only "for the persona's tasks", but links are shared and not task-scoped | UD-26 (RA v1.6): any persona who can see a shared item may refresh its PR evidence | §9, §14, §15, §20, RA |
+| W4 (D4) | A material re-read labelled every human status as a confirmation | "Changed since reviewed — needs review" and the actual status ("Marked unresolved by <name> · <date>" and the like) for statuses other than Confirmed | §1, §4, §9, §13.1, §13.3, §14, §20 |
+| W5 (D5) | A reused explanation could contradict the PR-state label after a merge | `explain_impact` gets no PR state or classification; validation forbids stating them | §1, §5, §7, §14, §20 |
+| W-3 | "Judged on that version" ignored the AI judgment stored on decided links | `ai_decision_version_id` counts; every judgment sets `judged_at`; a decided row's outcome goes to `ai_*` only | §4, §5, §14, §20 |
+| W-5 | §10 kept the pre-round-4 known-thread refresh text | Whole-thread re-read, least recently attempted first | §10, §23 |
+| W-6 | `GET /api/evidence` listed `expired`, which a re-fetching request can't return | Item DTOs carry `evidenceState`; the GET re-fetches and returns same, changed or unavailable | §8, §14 |
+| W-7 | §23 omitted OV4-7 and counted test gaps as issues | OV4-7 row added; "18 findings and 8 test gaps" | §23 |
+| W-8 | UD-19's summary omitted the material re-read that SM-1 names | "or until a material re-read replaces it" | §15, RA |
+| OV5-2 | A continuation could certify slices filtered under an older component set | The continuation records the component-set digest and mapping versions; a mismatch starts from `window_start` | §1, §5, §10, §14, §20 |
+| OV5-3 | Evidence never fetched (S-3) had no observation to mark unavailable | A cited subject with no current observation counts as unavailable | §9, §10, §13.3, §14, §20 |
+| OV5-4 | "Changed since analysis" needed per-message digests once the raw cache expires | `source_observation.message_digests_json` for Slack threads | §4, §14, §20 |
+| OV5-5 | A pinned-revision read could install as the current observation | Pinned reads record the outcome only | §4, §9, §14, §20 |
+| OV5-6 | A `not_suggested` row could suppress a new explicit reference | Candidate PRs are always scored; the skip covers the known-PR rotation only | §4, §5, §14, §20 |
+| OV5-7 | Link review didn't bind the PR observation the person saw | `prObservationId`; 409 CHANGED | §1, §8, §9, §10, §12, §13.3, §14, §20 |
+| OV5-10 | Read-time classification had no stored PR state | `pr_state` and `base_ref` on the PR observation, in its fingerprint | §4, §14, §20 |
+| OV5-11 | A thread that always fails could hold the refresh budget | Rotation by last attempt | §1, §5, §10, §14, §20 |
+| OV5-12 | The queue compared version IDs literally across a non-material re-confirm | Material lineage defines Needs review and Resolved | §4, §14, §20 |
+| OV5-13 | Retry could reuse the failed assessment it was meant to replace | Only `ready` assessments are reused | §1, §4, §5, §10, §14, §20 |
+
+**Still unverified:** that Slack's history API selects threads by root timestamp (checked against the Slack docs in round 1; E-1 confirms it live), live Slack and GitHub behavior (E-1, E-8), deployed latency (E-3, E-6), and a runtime run of jsdiff on a real GitHub patch.
