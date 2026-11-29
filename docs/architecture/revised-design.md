@@ -5,9 +5,9 @@
 | Status | **Approved for review**, 2026-11-28. Supersedes `proposal-claude.md` (PC) and `proposal-codex.md` (PX) as the design to implement. Implementation and deployment start only after the owner explicitly approves them. Revised the same day after Codex's round-2 adversarial review: 17 findings (1 P0, 13 P1, 3 P2), all accepted (§21). Revised again on 2026-11-29 after the round-3 eng and design reviews (corrections in §22), after the round-4 eng review (corrections in §23), after the round-5 eng review (corrections in §24) and after the round-6 eng review (corrections in §25). |
 | Date | 2026-11-28 |
 | Inputs | `Requirements/ASN - 01/02/03.pdf` (A1–A3, incl. mockups); `docs/requirements-analysis.md` (RA, v1.7, amended by UD-8…UD-27); `docs/architecture/proposal-claude.md`; `docs/architecture/proposal-codex.md` |
-| Review record | `docs/architecture/plan-review-2026-11-28.md`: every finding with file:line receipts, decisions D1–D21 with the owner's answers, the outside-voice verification and the review report. Round 3 (2026-11-29) adds its own eng ledger (V1–V12) and design decisions (round-3 D6–D13, here DR3-1…DR3-8). Round 4 (2026-11-29) adds the ledger K1–K4 and TODO-R4 (round-4 D2–D6). Round 5 (2026-11-29) adds the ledger W1–W5 and TODO-R5 (round-5 D1–D6). Round 6 (2026-11-29) adds the ledger X1, X2, X6–X9 and TODO-R6 (round-6 D1–D7) |
-| Approved mockups | `docs/architecture/mockups/catchup-A.png`, `decisions-links-A.png`, `review-queue-A-2.png`, and (round 3) `decisions-changed-reading.png`, layout A only. Where §13 differs from an image, the text wins. |
-| Design review | Completed 2026-11-28 (design completeness 1/10 → 8/10; D1–D11) and for the round-3 states on 2026-11-29 (4/10 → 8/10; DR3-1…DR3-8); decisions in §13.1–13.3 |
+| Review record | `docs/architecture/plan-review-2026-11-28.md`: every finding with file:line receipts, decisions D1–D21 with the owner's answers, the outside-voice verification and the review report. Round 3 (2026-11-29) adds its own eng ledger (V1–V12) and design decisions (round-3 D6–D13, here DR3-1…DR3-8). Round 4 (2026-11-29) adds the ledger K1–K4 and TODO-R4 (round-4 D2–D6). Round 5 (2026-11-29) adds the ledger W1–W5 and TODO-R5 (round-5 D1–D6). Round 6 (2026-11-29) adds the ledger X1, X2, X6–X9 and TODO-R6 (round-6 D1–D7). Design round 4 (2026-11-29) adds DR4-1…DR4-6 (design round-4 D3–D9) |
+| Approved mockups | `docs/architecture/mockups/catchup-A.png`, `decisions-links-A.png`, `review-queue-A-2.png`, (round 3) `decisions-changed-reading.png`, layout A only, and (design round 4) `decisions-detail-round4-states.png`. Where §13 differs from an image, the text wins. |
+| Design review | Completed 2026-11-28 (design completeness 1/10 → 8/10; D1–D11) for the round-3 states on 2026-11-29 (4/10 → 8/10; DR3-1…DR3-8), and for the states added by eng rounds 4–6 on 2026-11-29 (5/10 → 9/10; DR4-1…DR4-6); decisions in §13.1–13.3 |
 | Precedence | RA (as amended) is the requirements source of truth. This document overrides PC and PX wherever they differ. PC sections cited as "unchanged" remain normative. |
 
 ---
@@ -778,7 +778,7 @@ The QA test plan is at `~/.gstack/projects/Final_Project/karthikeyank-unknown-en
 
 | ID | Assumption / risk | Experiment | When |
 |---|---|---|---|
-| E-1 | The read-only bot can read the root, replies, reactions and permalinks in the real channel; Slack's errors for a deleted root, a deleted reply and a channel the bot has left are as §4 assumes (X7, X9) | 15-minute smoke test, which records those error codes | Increment 1, before the Slack port freezes (D19) |
+| E-1 | The read-only bot can read the root, replies, reactions and permalinks in the real channel; Slack's errors for a deleted root, a deleted reply and a channel the bot has left are as §4 assumes (X7, X9) | 15-minute smoke test, which records those error codes (`docs/runbooks/scenario-runbook.md`, Part B) | Increment 1, before the Slack port freezes (D19) |
 | E-6 | The volume survives redeploys; the cookie works in Safari; better-sqlite3 runs on the host; polling works through the proxy | Deploy a hello-world image | Increment 1, alongside WP0 |
 | E-3 | Cold catch-up ≤ 20 s p90, warm ≤ 3 s; cost per run known | Scripted runs | Increment 2 |
 | E-4 / E-5 | Extraction accuracy and stability; injection never yields a confirmed status; explanations stay grounded | 10 runs per case | Increment 2 |
@@ -882,7 +882,7 @@ Unverified premises are carried from the review: Safari third-party cookies, fre
 | FR-ID-02 | HTTP, UI, cookie, Facilitator reset | D, Ta | design D10 (UD-16), R2-11 (server-enforced lock) |
 | FR-ID-03 | CFG roster | I | =PC |
 | FR-ID-04 | SRC GitHub (filter PRs) | Tu, E-8 | =PC |
-| FR-EV-01 | DOC runbook, FIX, RST | D | D18 (extra seeded pair) |
+| FR-EV-01 | DOC runbook (`docs/runbooks/scenario-runbook.md`), FIX, RST | D | D18 (extra seeded pair) |
 | FR-EV-02 | FIX at every port | D, Tg | D6 (hand-written first) |
 | FR-EV-03 | FIX variants at the LLM port | Tg, D | D11, D18, OVC1 (UD-10, UD-14) |
 | FR-EV-04 | RST, epoch | Tg, Ta | C2, OVC2 |

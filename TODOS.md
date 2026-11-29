@@ -8,7 +8,7 @@
 - **Cons:** About an hour of design work, plus restyling screens that are already built.
 - **Context:**
   - Tokens: `docs/architecture/revised-design.md` §13.2.
-  - Design decisions D1–D11 and DR3-1…DR3-8: §13.1.
+  - Design decisions D1–D11, DR3-1…DR3-8 and DR4-1…DR4-6 (including the StatusChip variants of DR4-5): §13.1–§13.2.
   - Approved mockups: `docs/architecture/mockups/`.
   - Full review record: `docs/architecture/plan-review-2026-11-28.md`.
   - Decided by the owner on 2026-11-28 (design review D13).
