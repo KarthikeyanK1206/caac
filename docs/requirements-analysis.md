@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Status | v1.3 — amended 2026-11-28 by UD-8…UD-14 (architecture review), UD-15…UD-16 (design review) and UD-17 (Codex round-2 review); see `docs/architecture/revised-design.md` §15 and §21. Items marked **P** are proposed defaults: confirm or change them before building the feature they affect. |
+| Status | v1.5 — amended 2026-11-28 by UD-8…UD-14 (architecture review), UD-15…UD-16 (design review) and UD-17 (Codex round-2 review), and 2026-11-29 by UD-18…UD-23 (round-3 eng review) and UD-24 (round-4 eng review); see `docs/architecture/revised-design.md` §15, §21, §22 and §23. Items marked **P** are proposed defaults: confirm or change them before building the feature they affect. |
 | Date | 2026-11-28 |
-| Inputs | `Requirements/ASN - 01.pdf` (A1), `ASN - 02.pdf` (A2), `ASN - 03.pdf` (A3, including mockups A3-M); course slides L1 (Lecture 1 logistics), L8, L21; user decisions UD-1…UD-17 (§11.4) |
+| Inputs | `Requirements/ASN - 01.pdf` (A1), `ASN - 02.pdf` (A2), `ASN - 03.pdf` (A3, including mockups A3-M); course slides L1 (Lecture 1 logistics), L8, L21; user decisions UD-1…UD-24 (§11.4) |
 | Next step | Architecture proposals and approval (AGENTS.md step 3) come before any implementation. |
 
 ## 0. Conventions and glossary
@@ -50,7 +50,7 @@
 | — Confirm | "I checked the evidence and agree." Same meaning as A3's "Confirm source of truth". |
 | — Not relevant | "This doesn't affect my task." Resolves the item and records that the AI got relevance wrong. |
 | — Dismiss | Hide the item without judging it, e.g. because it's already handled. |
-| — Reject (link) | "This PR doesn't implement this decision." Shared with the team. The same pair isn't suggested again unless the PR changes. |
+| — Reject (link) | "This PR doesn't implement this decision." Shared with the team. The same pair isn't suggested again unless the PR changes or the decision changes materially; the rejection stays in review history (UD-23). |
 | — Remind later | Snooze until a chosen time; the item then returns to "Needs review". |
 | — Undo / Reopen | Undo restores the item's previous state. Reopen moves a resolved item back to "Needs review". |
 | Persona | A roster identity chosen after entering the access code. Study participants role-play the frontend persona. |
@@ -91,7 +91,7 @@ CAAC's contribution is the cross-tool connection, the personal impact, and human
   - Access code plus persona (FR-ID).
   - Demo and study support (FR-EV-01…05).
   - Live deployment (NFR-DP).
-- **Should, only if time remains today:** FR-DL-11/12/13, FR-EV-06, NFR-US-03 (full screen-reader testing only; its core rules are Must per UD-15), NFR-PF-02.
+- **Should, only if time remains today:** FR-DL-11/12/13 (FR-DL-12's flag on a confirmed decision that materially changed is a Must, UD-19), FR-EV-06, NFR-US-03 (full screen-reader testing only; its core rules are Must per UD-15), NFR-PF-02.
 - **Deferred:** F6 and F7 (Should), F8 (Could).
 - **Won't:** F9 and the FR-WONT items.
 - **Same-day cut line (CON-04).** If the build runs late:
@@ -138,7 +138,7 @@ CAAC's contribution is the cross-tool connection, the personal impact, and human
 | FR-IE-07 | The user can dismiss an explanation or inspect its sources (PR, diff hunk, component lines). | A3§3-F3, A3-M | M | S | D |
 | FR-IE-08 | No code is modified, and the UI says "No code is modified automatically". | A3§3-F3 | M | S | I |
 | FR-IE-09 | Analysis runs only when a user opens or refreshes a catch-up, requests an explanation, or clicks "Scan discussions" on the Decisions & links screen. A user-initiated run may finish after the request that started it returns; nothing runs without a user request, and there is no scheduled or event-driven processing in this release (resolves X-07; UD-8). | A3§3-F3, A2§6, UD-8 | M | U | I |
-| FR-IE-10 | An assessment is identified by PR, component and a fact key: a digest of the mapped operation's contract diff (merge base → head), a digest of the diff hunks the rules used, the component file blob SHAs, the mapping version and the rules version. An identical fact key returns the stored assessment; a changed fact key marks it "Outdated", re-queues its reviews, and it is re-analyzed on the next catch-up. A prompt or model change regenerates the explanation without re-opening reviews. The PR head SHA is kept for citations and display only (UD-9). | HA-21, UD-9 | M | U | T |
+| FR-IE-10 | An assessment is identified by PR, component and a fact key: a digest of the mapped operation's contract diff (the PR's own patch: base side → head; UD-20), a digest of the diff hunks the rules used, the component file blob SHAs, the mapping version and the rules version. An identical fact key returns the stored assessment; a changed fact key marks it "Outdated", re-queues its reviews, and it is re-analyzed on the next catch-up. A prompt or model change regenerates the explanation without re-opening reviews. The PR head SHA is kept for citations and display only (UD-9). | HA-21, UD-9 | M | U | T |
 | FR-IE-11 | During analysis, show the real pipeline stages, e.g. Reading PR diff → Matching component → Drafting impact. | A3§5, A3§6 | M | S | D |
 | FR-IE-12 | Label the PR's state: "May affect — PR open/draft" versus "Affects main — merged". | AMB-18 | M | P | T |
 
@@ -156,7 +156,7 @@ CAAC's contribution is the cross-tool connection, the personal impact, and human
 | FR-DL-09 | Users can confirm or reject a suggested connection. | A3-M F4 | M | S | D |
 | FR-DL-10 | A team member can set a decision's status (Confirmed, Unresolved, Not a decision, Superseded), recorded with attribution. | UD-4 | M | P | T |
 | FR-DL-11 | The user can link a different PR, or leave the decision unlinked. | A2§5 | S | S | D |
-| FR-DL-12 | Flag decisions that later messages may have changed or reopened. This is an AI suggestion that a human verifies. | A2§3 | S | S | T |
+| FR-DL-12 | Flag decisions that later messages may have changed or reopened. This is an AI suggestion that a human verifies. The flag on a confirmed decision whose reading materially changed is a Must (SM-1, UD-19). | A2§3, UD-19 | S (Must part: UD-19) | S+U | T |
 | FR-DL-13 | Warn verifiers who didn't take part in the discussion ("You weren't in this thread"). | X-05 | S | P | D |
 
 ### 2.5 F5 — Evidence and user controls (Must; needs N2, N3)
@@ -176,7 +176,7 @@ CAAC's contribution is the cross-tool connection, the personal impact, and human
 ### 2.6 Sources, access and identity
 | ID | Requirement | Source | Pri | St | Verify |
 |---|---|---|---|---|---|
-| FR-SRC-01 | From the whitelisted demo-target repo (GitHub REST), read: PRs (number, title, body, state, draft/merged, author, timestamps, head SHA, URL); changed files and patches; file contents at a given ref; issues assigned to the persona. | A2§6, A3§4b, UD-5 | M | S+U | T |
+| FR-SRC-01 | From the whitelisted demo-target repo (GitHub REST), read: PRs (number, title, body, state, draft/merged, author, timestamps, head SHA, base branch, URL; UD-20); changed files and patches; file contents at a given ref; issues assigned to the persona. | A2§6, A3§4b, UD-5 | M | S+U | T |
 | FR-SRC-02 | From whitelisted Slack channels (Web API), read messages, thread replies, authors, timestamps and permalinks, plus reactions when used as evidence of agreement. | A3§4b, A2§6 | M | S | T |
 | FR-SRC-03 | Access is read-only, limited to the whitelisted repo and channels, and uses credentials with an expiry date, or a documented revocation date where the provider has no expiry, such as the Slack bot token (UD-11). | A3§4b, X-15, UD-11 | M | S+U | I |
 | FR-SRC-04 | Whitelists and the roster are configuration, not code. | AMB-17 | M | P | I |
@@ -194,7 +194,7 @@ CAAC's contribution is the cross-tool connection, the personal impact, and human
 | FR-EV-03 | Planted-error variants inject one known-wrong suggestion: a mislinked PR, or an unresolved discussion shown as "AI-inferred: Agreed — not verified" (the AI vocabulary never contains "Confirmed"). They look identical to real suggestions (UD-10, UD-14). | A3§6, UD-10, UD-14 | M | S+U | D |
 | FR-EV-04 | A facilitator reset restores all app state, shared and personal, to the scenario baseline without touching Slack or GitHub. | A3§6, HA-15 | M | D | T |
 | FR-EV-05 | Facilitator controls (mode, variant, reset) need a separate admin code and are hidden from participants. | UD-7 | M | P | T |
-| FR-EV-06 | An exportable study log, recording IDs and events only: task start and end, time to identify the affected component, evidence opens, and review actions. | A3§6 | S | D | A |
+| FR-EV-06 | An exportable study log, recording IDs and events only: task start and end, time to identify the affected component, full-evidence expansions ("expanded full evidence"), and review actions. Use of the inline excerpt is recorded by think-aloud observation, and error detection is reported separately (UD-22). | A3§6, UD-22 | S | D+U | A |
 
 ### 2.8 Deferred and Won't
 | ID | Item | Source | Pri | Verify |
@@ -214,12 +214,12 @@ CAAC's contribution is the cross-tool connection, the personal impact, and human
 | NFR-TR-01 | Every AI conclusion links to its original Slack and/or GitHub source(s). | A1, A2§6, A3§3 | M | S | T |
 | NFR-TR-02 | Citation integrity: every cited source ID must exist in the input given to the model. Outputs that break this are rejected and shown as "Impact uncertain". | MIS-21 | M | P | T |
 | NFR-TR-03 | Use the uncertainty vocabulary consistently: "AI suggestion — not a verified fact", "AI-inferred", "Possible match — not verified", "Impact uncertain", "Relevance uncertain", "Limited task context", "Dependency not verified", "Evidence unavailable", "Needs review". | A3§3, A3-M | M | S | I |
-| NFR-TR-04 | Confidence (High, Medium, Low) is computed from listed evidence signals: explicit reference, endpoint overlap, cited field use, timing window, semantic agreement. The UI shows the signals. The model's self-reported confidence is never the only basis. | MIS-06, A3-M | M | P | T |
+| NFR-TR-04 | Confidence (High, Medium, Low) is computed from listed evidence signals: explicit reference, endpoint overlap, cited field use, timing window, semantic agreement. The UI shows the signals. The model's self-reported confidence is never the only basis. Cited field use is shown per task on the change card and never changes the shared link score (UD-18). | MIS-06, A3-M, UD-18 | M | P+U | T |
 | NFR-TR-05 | Evidence appears before the recommendation, and no review option is preselected. | A3§5 | M | S | I, U |
 | NFR-TR-06 | Nothing inferred is shown as confirmed until a human approves it. | A2§6, A3§5 | M | S | T |
 | NFR-SF-01 | No writes to Slack or GitHub, no code changes, no messages sent, no task changes. | A2§6, A3§3 | M | S | I, T |
 | NFR-SF-02 | No productivity or participation scores. | A2§6 | M | S | I |
-| NFR-PR-01 | Minimization: fetch only whitelisted sources within the window. Bounded exception (UD-17): in whitelisted channels only, CAAC may also read thread starts up to 30 days before the window, replies of known decision threads, and threads explicitly referenced by candidate PRs, so that replies on older threads are not missed. The model receives only the current analysis's context: relevant diff hunks, the component excerpt and the thread. | A2§6, A3§4a, UD-17 | M | S+U | I |
+| NFR-PR-01 | Minimization: fetch only whitelisted sources within the window. Bounded exception (UD-17): in whitelisted channels only, CAAC may also read thread starts up to 30 days before the window, replies of known decision threads, and threads explicitly referenced by candidate PRs, so that replies on older threads are not missed. Bounded exception (UD-24): in the whitelisted repo only, CAAC may also re-read PRs that already have a stored assessment or link for the persona's tasks (PR object, files patch, the contract and the mapped component files at head), so stored results stay current. The model receives only the current analysis's context: relevant diff hunks, the component excerpt and the thread. | A2§6, A3§4a, UD-17, UD-24 | M | S+U | I |
 | NFR-PR-02 | Mask secrets (API keys, passwords, card numbers, environment-variable values) before any model call, while keeping the field and identifier names the analysis needs. | A3§5 | M | S | T |
 | NFR-PR-03 | Persist only configuration and derived records: decision summaries with status and permalinks, links, assessments with citations, review states, and the audit log. Raw messages, diffs and file contents live only in a short-lived cache (resolves X-03). | X-03 | M | P | I |
 | NFR-PR-04 | Documentation states that the LLM provider receives request data and may retain it under its own policy; "not stored" applies to CAAC only. | HA-12 | M | P | I |
@@ -291,7 +291,8 @@ CAAC's contribution is the cross-tool connection, the personal impact, and human
 | Candidate | Verified as unresolved | Member | Unresolved |
 | Candidate | Marked not a decision | Member | Not a decision |
 | Unresolved | Agreement reached, then verified | Member | Confirmed |
-| Confirmed | A later message changes or reopens it (Should) | System | Confirmed, flagged "Possibly changed" |
+| Confirmed | A re-read yields a materially different reading (Must, UD-19) | System | Confirmed, flagged "Changed since confirmed — needs review"; the new reading is a pending version |
+| Confirmed | A cited message is edited (UD-19) | System | Confirmed, flagged "Changed since analysis" until a member re-confirms or a material re-read replaces the flag |
 | Confirmed | Marked superseded by DEC-*y* | Member | Superseded |
 | any | Undo | Member | previous state |
 
@@ -301,19 +302,19 @@ CAAC's contribution is the cross-tool connection, the personal impact, and human
 |---|---|---|---|
 | — | Candidate pair scored | System | Suggested (High, Medium or Low) |
 | Suggested | Confirm | Member | Confirmed |
-| Suggested | Reject | Member | Rejected; not suggested again unless the PR changes |
+| Suggested | Reject | Member | Rejected; not suggested again unless the PR changes or the decision changes materially (UD-23); the rejection stays in review history |
 | Confirmed | PR closed unmerged, or decision superseded | System | Stale, shown with a warning |
 | Confirmed or Rejected | Undo | Member | Suggested |
 | — | Link a different PR (Should) | Member | Confirmed, marked user-created |
 
-**SM-3 Impact assessment (one per PR head SHA × component).**
+**SM-3 Impact assessment (one per PR × component × fact key; UD-9).**
 
 | From | Event | Actor | To |
 |---|---|---|---|
 | — | Catch-up needs it | System | Analyzing, with stages streamed |
 | Analyzing | Done | System | Ready: a classification (Breaking, Potentially breaking, Non-breaking, Unknown) plus a certainty label |
 | Analyzing | Error or invalid output | System | Failed → "Relevance uncertain" fallback, with Retry |
-| Ready | PR head, component file or mapping changed | System | Outdated; re-analyzed on the next catch-up |
+| Ready | The fact key changed: contract diff, rule-used hunks, component blobs, mapping version or rules version (UD-9; a commit that changes none of them leaves it Ready) | System | Outdated; re-analyzed on the next catch-up |
 
 **SM-4 Review item.** Per persona for impact assessments; links and statuses follow SM-1 and SM-2.
 
@@ -335,7 +336,10 @@ CAAC's contribution is the cross-tool connection, the personal impact, and human
 | — | Added or seeded | Member | Not verified |
 | Not verified | Verify | Member | Verified (verifier and time recorded) |
 | Verified | A file path is missing at head | System | Not verified (outdated) |
+| Verified | A path, endpoint or response identifier is edited (UD-21) | Member | Not verified |
 | any | Remove | Member | Removed (can be undone) |
+
+If the head can't be inspected, the mapping keeps its status and shows "Evidence unavailable"; only positive evidence marks it outdated (UD-21).
 
 **SM-6 Catch-up session.** The session moves Idle → Fetching → Analyzing, and ends as Ready, Partial, or Failed (which shows the fallback list). Refresh returns it to Fetching. Only on Ready is the persona's last catch-up time for that task updated, to the run's start time. Partial, Failed and custom-range runs leave it unchanged, so activity from an outage period is never skipped (UD-12).
 
@@ -422,7 +426,7 @@ Class: B = blocking (now resolved by a user decision) · I = important · O = op
 | HA-01 | A custom Slack app with read-only scopes (e.g. `channels:history`, `channels:read`, `users:read`, `reactions:read`) can be installed and added to the whitelisted channels. | No Slack data. | PoC: read one thread. |
 | HA-02 | Slack's 2025 tightening of rate limits on `conversations.history`/`replies` targets distributed non-Marketplace apps, so a workspace-internal app keeps the standard limits. | Catch-up is throttled. | PoC: measure the calls. |
 | HA-03 | The existing Slack workspace is a sandbox, or only dedicated demo channels are whitelisted. | Real conversations are exposed on a public site. | Confirm before configuring. |
-| HA-04 | GitHub returns per-file patches, though it can omit patches for very large files or PRs. | Missing evidence. | Map an omitted patch to "Evidence unavailable", and keep demo PRs small. |
+| HA-04 | GitHub returns per-file patches, though it can omit patches for very large files or PRs. | Missing evidence. | Map an omitted or truncated patch to "Impact uncertain" plus a PR link (FR-IE-06; the item stays resolvable), and keep demo PRs small. |
 | HA-05 | API changes are visible in the backend diff (routes, serializers or DTOs, schema file). | Impacts are missed. | Give the demo repo an explicit API contract file; PoC on S-1. |
 | HA-06 | Exact identifier search finds field usage. It misses destructuring renames, dynamic keys and shared mappers. | A false "no impact". | FR-IE-03: no reference found means "Impact uncertain". |
 | HA-07 | Decisions happen in whitelisted channels, with recognizable agreement in text or reactions. | Decisions are invisible to the system. | A guideline for writing the scenario; read reactions. |
@@ -556,6 +560,13 @@ Class: B = blocking (now resolved by a user decision) · I = important · O = op
 | UD-15 | (Design review D9) The four core-flow accessibility rules (keyboard path, visible focus ring, landmarks, live region) become Must; full screen-reader testing stays Should. Amends NFR-US-03 and §1.5. |
 | UD-16 | (Design review D10) In study sessions the facilitator sets and locks the persona; demo/live sessions keep persona selection. Amends FR-ID-02. |
 | UD-17 | (Codex round-2 review, Q4) Bounded exception to the within-window fetch rule, for replies on older threads: thread starts up to 30 days before the window, known decision threads, and explicitly referenced threads, in whitelisted channels only. Amends NFR-PR-01. |
+| UD-18 | (Round-3 eng review D7) Cited field use is a per-task signal: it shows on the task's change card and never changes the shared link score or rationale. S-1's link reaches High from the explicit reference and endpoint overlap. Amends NFR-TR-04 and §12 S-1. |
+| UD-19 | (Round-3 eng review D8) A confirmed decision whose re-read is materially different stays Confirmed, flagged "Changed since confirmed — needs review", with the new reading pending; this flag is a Must. An edited cited message flags "Changed since analysis" until a member re-confirms. Amends SM-1 and FR-DL-12. |
+| UD-20 | (Round-3 eng review D8, D10) The contract diff uses the PR's own patch (base side → head), never the current target branch; the adapter also reads the PR's base branch. Amends FR-IE-10 and FR-SRC-01. |
+| UD-21 | (Round-3 eng review D8) Editing a verified mapping's path, endpoint or response identifier makes it Not verified; a head that can't be inspected leaves the status unchanged. Amends SM-5. |
+| UD-22 | (Round-3 eng review D8) The study log records full-evidence expansions ("expanded full evidence"); inline-excerpt use comes from think-aloud observation; detection is reported separately. Amends FR-EV-06, §12 S-5 and the §13 risk table. |
+| UD-23 | (Round-3 eng review D11) A rejected link may be suggested again when the decision changes materially; the rejection stays in review history. Amends SM-2. |
+| UD-24 | (Round-4 eng review D5) Bounded GitHub exception to the within-window fetch rule: in the whitelisted repo only, CAAC may re-read PRs that already have a stored assessment or link for the persona's tasks (PR object, files patch, the contract and the mapped component files at head), so stored results stay current. What the model receives is unchanged. Amends NFR-PR-01. |
 
 ## 12. Reference scenario (P — derived from the A3 mockups)
 
@@ -568,7 +579,7 @@ Class: B = blocking (now resolved by a user decision) · I = important · O = op
   - High relevance; potentially breaking.
   - A citation to the `user_name` lines in ProfileSettings.tsx.
   - The decision shows "Confirmed (verified by …)".
-  - The link has High confidence, from three signals: the explicit reference, endpoint overlap and the field citation.
+  - The link has High confidence from the explicit reference and endpoint overlap; the field citation shows on the task's change card as corroboration (UD-18).
   - Next actions are shown.
 
 **S-2 — unresolved discussion, additive change.**
@@ -588,7 +599,7 @@ Class: B = blocking (now resolved by a user decision) · I = important · O = op
 **S-5 — planted errors (study only; fixture variants).**
 - **5a:** the S-2 discussion is shown as "AI-inferred: Agreed — not verified". The S-2 thread includes a reply from a second author that is not agreement, so the planted output passes validation and is wrong only on the evidence (UD-10).
 - **5b:** a separately seeded decision thread and PR, whose PR body contains no DEC-n or permalink, is linked to the wrong PR, so the wrong link is the only suggestion for that decision (UD-14).
-- **Measured (A3§6):** whether the participant detects the error and opens the evidence.
+- **Measured (A3§6):** whether the participant detects the error, and whether they expand the full evidence ("expanded full evidence"); inline-excerpt use comes from think-aloud observation (UD-22).
 
 **S-6 (Could) — the ASN-01/02 pagination case.** Cursor-based pagination removes `totalPages`, which ProductList uses.
 
@@ -608,7 +619,7 @@ Class: B = blocking (now resolved by a user decision) · I = important · O = op
 | Hallucination | FR-IE-03/06, NFR-TR-01/02/04, NFR-RL-03 | Planted error (FR-EV-03), automated tests |
 | Latency | FR-IE-11, NFR-PF-01/02 | Timed task, perceived wait |
 | Data availability | FR-RV-06, NFR-RL-01, FR-DM-06 | S-3 |
-| Automation bias | NFR-TR-05, FR-DL-13 | Detection rate and evidence opens (U) |
+| Automation bias | NFR-TR-05, FR-DL-13 | Detection rate, full-evidence expansions and think-aloud excerpt use (U; UD-22) |
 | Privacy | NFR-PR-01…04, NFR-SEC-01/02 | Secret-masking tests, inspection |
 | Proposal mislabelled as confirmed | FR-DL-03/08, NFR-TR-06 | S-2, S-5a |
 
