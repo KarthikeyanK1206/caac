@@ -4315,21 +4315,146 @@ None in this review.
 ### Suppressed findings (appendix, confidence 3–4)
 - (4/10): stage 3's PR object list (`revised-design.md:218`) names "merged" but not "draft"; folded into X-3's correction rather than reported separately.
 
+## Design review round 4: the UI states added by eng rounds 4–6 (2026-11-29)
+
+| | |
+|---|---|
+| Target (fixed) | `docs/architecture/revised-design.md` (option B) at commit `2d60458`, §13 and the states eng rounds 4–6 added: the K2 banner lines, the K-5 link headline, OV4-7's "Rejected for the earlier reading", W4's "Changed since reviewed" and "Marked … by" readings, X2's "⚠ PR changed since this link was rejected", X6's "New since reviewed", X8's PR-state labels, X9's "Deleted in Slack", expired evidence (OV4-14, W2) and refused saves (OV4-1, OV5-7, OV6-3, OV6-4) |
+| Report file | This file, as in design rounds 1 and 3 and every eng round. Approved fixes were applied to `revised-design.md` §13 and §14 as each was answered (resulting file sha256 `f47637ec4776fdd2…`); no code. |
+| Numbering | Design questions D1… are **design round 4** numbers. Issues are 1–4 and 6–8 (no Issue 5); options carry the issue number (1A…). Decisions are DR4-1…DR4-6 in §13.1 plus one addition to D9. |
+
+**Startup:** target chosen at the scope gate (B, `revised-design.md`). Focus (D1 = A): all seven passes, limited to the round 4–6 states. Outside design voices: skipped (D2 = B), as in design rounds 1 and 3. No `/office-hours` design doc. Prior learning applied: designer-uses-openai-json-key (the briefs named no pixel sizes). Prior learning design-board-submit-not-received did **not** recur: this time the board's Submit reached the daemon (`feedback.json` preferred B), matching the pick given in chat.
+
+**Pre-review audit:** no `DESIGN.md` (the §13.2 tokens stand in; `/design-consultation` is a TODO). UI scope: Catch-up cards and banner, Decisions & links list and detail, linked PR rows and Link queue items, Review queue, Evidence panel. Two prior design cycles (1/10 → 8/10; 4/10 → 8/10). Recurrence of round 3's finding: eng rounds 4–6 again added states with exact copy but no placement, combination, colour or accessibility rules. `decisions-changed-reading.png` tags "New since confirmed" for every status; the text (X6) wins.
+
+**Step 0:** 5/10. A 10 gives each round 4–6 state a §13.3 row with its place, StatusChip variant, combination order and focus/aria behavior. Biggest gaps: stacked link warnings, the expired state shown as a false error, refused saves with no notice, and a fully deleted thread.
+
+**Mockups (Step 0.5):** 3 images billed and saved (`variants`, 3/3); variant A failed `check` (Confirm outweighed Reject), so the board showed B and C. Picked: variant C (board image B), confirmed in chat. After the passes, one more image was billed (`generate`, 1/1, passed `check`) to match DR4-1, DR4-5 and DR4-6 (D10 = A). A mistaken `iterate --help` probe ran as a real `iterate` and failed before generating (0 saved).
+
+## Approved Mockups
+
+| Screen/Section | Mockup Path | Direction | Notes |
+|----------------|-------------|-----------|-------|
+| Decisions & links detail, round 4–6 states | /Users/karthikeyank/.gstack/projects/Final_Project/designs/decisions-detail-round4-states-20261129/variant-C-r2.png (copied to `docs/architecture/mockups/decisions-detail-round4-states.png`) | Variant C's dense layout: one quoted-message list with letter avatars → "Marked unresolved by <name>" reading → amber notice → New AI reading · not verified → Set status (nothing selected) → Linked PRs with stacked chips | Regenerated from the approved variant C (D10). Text wins on the list's gray "Confirmed" chips and its channel-ID thread column |
+
+### Design round 4, Pass 1: Information architecture (6/10 → 9/10)
+- **Issue 1, RESOLVED (D3 = 1A):** a linked PR row stacks its chips: the earlier-state chip, then "⚠ Decision changed since this link was decided", then "⚠ PR changed since this link was rejected" (DR4-1, same pattern as DR3-1).
+- **Issue 2, RESOLVED (D4 = 2A):** a fully deleted thread replaces the quoted messages with "This Slack thread was deleted. CAAC keeps only the stored readings below."; a single deleted reply keeps its "Deleted in Slack" slot (DR4-2).
+- **Re-rate:** 9/10. Every new element has a place and an order; one point held until a mockup shows them (D10 later supplied it for DR4-1).
+
+### Design round 4, Pass 2: Interaction states (6/10 → 9/10)
+- **Issue 3, RESOLVED (D5 = 3A):** expired evidence re-fetches as soon as the item is shown; meanwhile "Checking evidence…" (`aria-busy`); only a failed fetch shows "Evidence unavailable: retry first"; lists never show an expired state; the server rule (OV4-14) is unchanged (DR4-3; §9 item 9 and §13.3 updated).
+- **Issue 4, RESOLVED (D6 = 4A):** a refused link or impact save reloads in place and shows DR3-5's amber notice with focus on it, worded by cause (DR4-4; §10 and §13.3 updated).
+- **Re-rate:** 9/10.
+
+### Design round 4, Pass 3: Journey (7/10 → 9/10)
+
+Storyboard steps 10–12 added to §13.1 (restating approved behavior; no question):
+
+| Step | User does | User feels | Plan specifies? |
+|---|---|---|---|
+| 10 | Opens a rejected link that came back after its PR was reworked | "Why is this back?" | Yes: DR4-1's stacked chips name each reason |
+| 11 | Opens a decision whose Slack thread was deleted | Unsure what to trust | Yes: DR4-2 says only stored readings remain |
+| 12a | Returns to the queue after a break | Expects things as left | Yes: DR4-3 re-checks quietly, no false error |
+| 12b | A save is refused because something changed | Surprise | Yes: DR4-4 says what changed and moves focus |
+
+Time horizons: 5 seconds, the warning chip and notice read at a glance; 5 minutes, every item stays resolvable; long term, "Evidence unavailable" stays trustworthy because it only appears for real failures. No issues.
+
+### Design round 4, Pass 4: Generic-UI risk (9/10 → 9/10)
+Classifier: OPERATE (app UI). Hard rejections: none. Litmus: brand visible YES (`</>` CAAC); one visual anchor YES (selected row and detail header); scannable by headings YES; one job per section YES; cards necessary N/A (list + detail layout, bordered rows only); motion N/A (only DR4-3's spinner); premium without shadows YES. IBM Plex Sans is allowed for UI on an Operate surface. No issues. Theming browser surfaces (selection colour, scrollbars) is app-wide and left to `/design-consultation`.
+
+### Design round 4, Pass 5: Design system (6/10 → 9/10)
+- **Issue 6, RESOLVED (D7 = 6A):** amber means "act": only the three warning families are `--warn`; history and facts are neutral chips; "New since …" is an `--accent` outline tag; `--danger` never marks a person's decision (DR4-5; variants and Lucide icons listed in §13.2).
+- **Issue 7, RESOLVED (D8 = 7A):** beside a PR closed without merging or merged outside the default branch, the classification chip keeps its text but renders neutral (DR4-6).
+- **Re-rate:** 9/10. The remaining point is the missing `DESIGN.md` (TODO: `/design-consultation`).
+
+### Design round 4, Pass 6: Responsive and accessibility (7/10 → 9/10)
+Desktop only at 1280px or wider (NFR-US-04, unchanged); the stacked chips fit the 40% detail panel.
+- **Restated (no question):** stacked chips are read in their visual order (now D9 item 5); DR4-4 moves focus to its notice.
+- **Issue 8, RESOLVED (D9 = 8A):** a failed DR4-3 re-check is announced in D9's polite live region ("Couldn't check the evidence. Retry evidence is available."); a successful one is silent (D9 item 4 extended; §14 D9 row extended).
+- **Re-rate:** 9/10. Full screen-reader testing stays a Should.
+
+### Design round 4, Pass 7: Unresolved decisions
+None new. Restated: `decisions-changed-reading.png`'s "New since confirmed" tag (text wins, X6); the regenerated round-4 mockup's two remaining differences (text wins). Post-pass: the mockup was regenerated (D10 = A).
+
+### Design round 4: NOT in scope
+- Theming browser surfaces (selection colour, caret, scrollbars) and any other app-wide token work: the existing `/design-consultation` TODO.
+- Screens and states eng rounds 4–6 didn't touch.
+- Visual QA of built screens: `/design-review` after implementation.
+
+### Design round 4: What already exists
+- §13.2 tokens and components (`StatusChip`, `FilterChips`, `SegmentedControl`), DR3-1's stacked Status cell (reused by DR4-1), DR3-5's 409 notice (reused by DR4-4), DR3-3's single Partial banner, D9's live region (extended by D9 item 4), and the approved round-3 layout A.
+- TODOS.md: no new TODO proposed; the `/design-consultation` item already covers the remaining design-system work.
+
+## Design Review Implementation Tasks (round 4)
+Synthesized from this review's findings. Each task derives from a specific finding above. Run with Claude Code or Codex; checkbox as you ship. The plan text is already updated; these are build tasks for WP6 (client) and WP7 (tests). Effort assumes feature work at ~30× human/CC.
+
+- [ ] **T1 (P1, human: ~3h / CC: ~10min)** — client: link rows and decision detail — Build stacked link chips and the deleted-thread notice
+  - Surfaced by: Pass 1 — Issues 1 and 2 (DR4-1, DR4-2)
+  - Files: `client/` (Decisions & links detail, Link queue item), `shared/vocabulary`
+  - Verify: §14 "Design round 4" row (component + E2E)
+- [ ] **T2 (P1, human: ~3h / CC: ~10min)** — client: evidence and saves — Build "Checking evidence…" re-check and DR4-4 refused-save notices
+  - Surfaced by: Pass 2 — Issues 3 and 4 (DR4-3, DR4-4)
+  - Files: `client/` (Evidence panel, Catch-up card, Review queue detail, Decisions & links detail), `shared/vocabulary`
+  - Verify: §14 "Design round 4" row; §14 D9 row for the failure announcement
+- [ ] **T3 (P1, human: ~2h / CC: ~5min)** — client: StatusChip — Add DR4-5 variants and DR4-6's neutral classification beside closed PRs
+  - Surfaced by: Pass 5 — Issues 6 and 7 (DR4-5, DR4-6)
+  - Files: `client/` (`StatusChip`), `shared/vocabulary`
+  - Verify: §14 "Design round 4" row; axe colour-contrast check
+- [ ] **T4 (P1, human: ~1h / CC: ~3min)** — client: accessibility — Announce failed re-checks and keep chip reading order
+  - Surfaced by: Pass 6 — Issue 8 (D9 items 4–5)
+  - Files: `client/` (live region, chip stacks)
+  - Verify: §14 D9 row (E2E + axe)
+
+_No new tasks from Pass 3, Pass 4 or Pass 7._
+
+## Design Review Completion Summary (round 4)
+
+```
+  +====================================================================+
+  |         DESIGN PLAN REVIEW — COMPLETION SUMMARY                    |
+  +====================================================================+
+  | System Audit         | no DESIGN.md (§13.2 tokens); UI scope: 5    |
+  |                      | screens' round 4–6 states                   |
+  | Step 0               | 5/10; focus: all 7 passes (D1 = A)          |
+  | Pass 1  (Info Arch)  | 6/10 → 9/10 after fixes                     |
+  | Pass 2  (States)     | 6/10 → 9/10 after fixes                     |
+  | Pass 3  (Journey)    | 7/10 → 9/10 after fixes                     |
+  | Pass 4  (AI Slop)    | 9/10 → 9/10 after fixes                     |
+  | Pass 5  (Design Sys) | 6/10 → 9/10 after fixes                     |
+  | Pass 6  (Responsive) | 7/10 → 9/10 after fixes                     |
+  | Pass 7  (Decisions)  | 0 new, 0 deferred                           |
+  +--------------------------------------------------------------------+
+  | NOT in scope         | written (3 items)                           |
+  | What already exists  | written                                     |
+  | TODOS.md updates     | 0 items proposed                            |
+  | Approved Mockups     | 4 generated, 1 approved (regenerated once)  |
+  | Decisions made       | 7 added to plan (DR4-1…DR4-6, D9 item 4)    |
+  | Decisions deferred   | 0                                           |
+  | Overall design score | 6/10 → 9/10                                 |
+  +====================================================================+
+```
+
+Plan is design-complete. Run /design-review after implementation for visual QA.
+
+### Unresolved Decisions (design round 4)
+None.
+
 ## GSTACK REVIEW REPORT
 
 | Review | Trigger | Why | Runs | Status | Findings |
 |--------|---------|-----|------|--------|----------|
 | CEO Review | `/plan-ceo-review` | Scope & strategy | 0 | — | — |
 | Outside Review | Codex `codex exec` (plan-review, host=claude) | Independent 2nd opinion | 5 | completed (latest, eng round 6; rounds 3–5 completed; round 1 unavailable: missing_markers) | round 6: 10 findings; 6 corrections, 2 decisions, 1 answered by a Claude decision (X9), 1 rejected |
-| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 5 | ISSUES OPEN (current run; its review log is written right after this save) | 16 issues, 4 critical gaps (all dispositioned; doc edits pending as TODO-R6) |
-| Design Review | `/plan-design-review` | UI/UX gaps | 2 | CLEAR (rounds 1 and 3) | score: 4/10 → 8/10, 8 decisions (round 3); eng rounds 4–6 added UI copy no design review has seen (K2, OV4-7, K-5, W4, X2, X6, X8, X9) |
+| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 5 | ISSUES OPEN (round 6; every finding dispositioned and applied as TODO-R6 plus PA6-1, commit `2d60458`) | 16 issues, 4 critical gaps |
+| Design Review | `/plan-design-review` | UI/UX gaps | 3 | CLEAR (current run, design round 4; its review log is written right after this save) | score: 6/10 → 9/10, 7 decisions (DR4-1…DR4-6, D9 item 4) |
 | DX Review | `/plan-devex-review` | Developer experience gaps | 0 | — | — |
 
 - **OUTSIDE COVERAGE:**
-  - Eng phase, round 6: Codex completed, 10 findings, each checked against the documents (8 accepted as corrections or decisions, OV6-7 answered by X9, OV6-2 rejected). Round 5: completed, 13 findings. Round 4: completed, 17. Round 3: completed, 10. Round 1: unavailable (missing_markers), no coverage credited.
-  - Design phase, rounds 1 and 3: outside design voices skipped by owner choice.
-- **CROSS-MODEL:** eng phase only. Claude (host) and Codex (gpt-6.2-astra) agree that the TODO-R5 edit landed with gaps (a freezing cursor, unguarded link and impact actions) and that WP0 should wait for the corrections. Codex was given Claude's X-1…X-6 list and told not to repeat it, so the two finding sets don't overlap by construction; Codex's 10 are additional. No external model reviewed the design phase.
-- **VERDICT:** DESIGN CLEARED (round 3; later eng rounds added copy it hasn't seen). Eng Review is ISSUES OPEN (every finding has an approved disposition; the corrections wait on TODO-R6). Eng review required.
-- **Log note:** the review log for branch `docs/plan-review-rounds-3-4` holds the round-5 and round-6 entries. Earlier runs were logged under branches `unknown` and `main`, so their counts come from earlier reports in this file.
+  - Eng phase, round 6: Codex completed, 10 findings. Rounds 3–5: completed. Round 1: unavailable (missing_markers), no coverage credited.
+  - Design phase, rounds 1, 3 and 4: outside design voices skipped by owner choice (design round 4 D2 = B).
+- **CROSS-MODEL:** eng phase only. Claude (host) and Codex (gpt-6.2-astra) agreed in round 6 that the TODO-R5 edit landed with gaps; those corrections are applied. No external model reviewed the design phase.
+- **VERDICT:** DESIGN CLEARED (round 4, covering the UI added by eng rounds 4–6). Eng Review is ISSUES OPEN (every finding has an approved disposition and is applied; no clean eng run is recorded). Eng review required.
+- **Log note:** the review log for branch `docs/plan-review-rounds-3-4` holds the eng round-5 and round-6 entries and this design round; earlier runs were logged under branches `unknown` and `main`, so their counts come from earlier reports in this file.
 
 NO UNRESOLVED DECISIONS
