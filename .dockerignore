@@ -1,0 +1,13 @@
+node_modules
+dist
+coverage
+.git
+.env
+.env.*
+*.db
+docs
+Requirements
+Knowledge
+prototypes
+test
+e2e

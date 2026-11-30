@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Status | v1.7 — amended 2026-11-28 by UD-8…UD-14 (architecture review), UD-15…UD-16 (design review) and UD-17 (Codex round-2 review), and 2026-11-29 by UD-18…UD-23 (round-3 eng review), UD-24 (round-4 eng review), UD-25…UD-26 (round-5 eng review) and UD-27 (round-6 eng review); see `docs/architecture/revised-design.md` §15 and §21–§25. Items marked **P** are proposed defaults: confirm or change them before building the feature they affect. |
+| Status | v1.8 — amended 2026-11-28 by UD-8…UD-14 (architecture review), UD-15…UD-16 (design review) and UD-17 (Codex round-2 review), and 2026-11-29 by UD-18…UD-23 (round-3 eng review), UD-24 (round-4 eng review), UD-25…UD-26 (round-5 eng review) and UD-27 (round-6 eng review), and by UD-28…UD-29 (WP0 checkpoint, 2026-11-29); see `docs/architecture/revised-design.md` §15 and §21–§26. Items marked **P** are proposed defaults: confirm or change them before building the feature they affect. |
 | Date | 2026-11-28 |
-| Inputs | `Requirements/ASN - 01.pdf` (A1), `ASN - 02.pdf` (A2), `ASN - 03.pdf` (A3, including mockups A3-M); course slides L1 (Lecture 1 logistics), L8, L21; user decisions UD-1…UD-27 (§11.4) |
+| Inputs | `Requirements/ASN - 01.pdf` (A1), `ASN - 02.pdf` (A2), `ASN - 03.pdf` (A3, including mockups A3-M); course slides L1 (Lecture 1 logistics), L8, L21; user decisions UD-1…UD-29 (§11.4) |
 | Next step | Architecture proposals and approval (AGENTS.md step 3) come before any implementation. |
 
 ## 0. Conventions and glossary
@@ -293,6 +293,8 @@ CAAC's contribution is the cross-tool connection, the personal impact, and human
 | Unresolved | Agreement reached, then verified | Member | Confirmed |
 | Confirmed | A re-read yields a materially different reading (Must, UD-19) | System | Confirmed, flagged "Changed since confirmed — needs review"; the new reading is a pending version |
 | Confirmed | A cited message is edited (UD-19) | System | Confirmed, flagged "Changed since analysis" until a member re-confirms or a material re-read replaces the flag |
+| Unresolved, Not a decision or Superseded | A cited message is edited | System | Unchanged, flagged "Changed since analysis" until a member reaffirms the status or a material re-read replaces the flag with "Changed since reviewed" (UD-28) |
+| Any human status flagged "Changed since analysis" | Re-confirmed or reaffirmed after reading the changed evidence | Member | The same status, on a new non-material version (Superseded keeps its DEC-*y*); the flag clears only if the save matches the thread observation shown (UD-28) |
 | Confirmed | Marked superseded by DEC-*y* | Member | Superseded |
 | any | Undo | Member | previous state |
 
@@ -303,6 +305,7 @@ CAAC's contribution is the cross-tool connection, the personal impact, and human
 | — | Candidate pair scored | System | Suggested (High, Medium or Low) |
 | Suggested | Confirm | Member | Confirmed |
 | Suggested | Reject | Member | Rejected; not suggested again unless the PR changes or the decision changes materially (UD-23); the rejection stays in review history |
+| Suggested | A successful re-judgment explicitly finds the pair unrelated | System | Not suggested: hidden from the queue, lists and counts; the row is kept and returns to Suggested when a later judgment scores the pair. A failed or skipped judgment leaves it Suggested (UD-29) |
 | Confirmed | PR closed unmerged, or decision superseded | System | Stale, shown with a warning |
 | Confirmed or Rejected | Undo | Member | Suggested |
 | — | Link a different PR (Should) | Member | Confirmed, marked user-created |
@@ -570,6 +573,8 @@ Class: B = blocking (now resolved by a user decision) · I = important · O = op
 | UD-25 | (Round-5 eng review D1) After a catch-up that was resumed across runs, the persona's last catch-up time moves to the start time (upper bound) of the run that began the resume, not of the run that completed it, so replies posted in between on older threads are read by the next catch-up. Amends SM-6. |
 | UD-26 | (Round-5 eng review D3) Widens UD-24: in the whitelisted repo only, CAAC may re-read any PR that already has a stored assessment or link (PR object, files patch, the contract and the mapped component files at head), for any persona who can see the item, so whoever reviews shared evidence can refresh it. What the model receives is unchanged. Amends NFR-PR-01. |
 | UD-27 | (Round-6 eng review D6) Two more PR-state labels: "Closed — not merged" for a PR closed without merging, and "Merged into <branch> — not main" for a merge into a non-default branch. In both, a cited change is Potentially breaking and an uncited one "Impact uncertain", as for an open PR; only a merge into the default branch is Breaking. Amends FR-IE-12. |
+| UD-28 | (WP0 checkpoint Q1, 2026-11-29) After reading changed evidence, a member may reaffirm a decision marked Unresolved, Not a decision or Superseded, as a Confirmed decision is re-confirmed; Superseded keeps its superseding DEC-*y*. "Changed since analysis" clears only if the save succeeds against the thread observation the reviewer saw. A materially newer reading keeps the existing flow. Amends SM-1 and UD-19. |
+| UD-29 | (WP0 checkpoint Q2, 2026-11-29) A successful re-judgment that explicitly finds a Suggested link unrelated takes it out of the review queue; the link row is kept so the pair can resurface later. Failed or skipped judgments leave it Suggested; human-confirmed and human-rejected links keep their status. Amends SM-2. |
 
 ## 12. Reference scenario (P — derived from the A3 mockups)
 

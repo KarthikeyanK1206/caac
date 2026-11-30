@@ -1,0 +1,24 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": [
+      "node"
+    ]
+  },
+  "include": [
+    "shared",
+    "server",
+    "scripts",
+    "test",
+    "vitest.config.ts",
+    "vite.config.ts",
+    "playwright.config.ts",
+    "eslint.config.js",
+    "e2e"
+  ],
+  "exclude": [
+    "test/arch/samples"
+  ]
+}
