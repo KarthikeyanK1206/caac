@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | **Decisions recorded**, 2026-11-29 (AGENTS.md step 7). The owner chose P-2 = A and approved P-1, P-5 and P-6 as recommended; P-3 and P-4 still need the owner's input (§3.1). No application code is written until the owner gives the go-ahead to start WP0. |
-| Approved design | `docs/architecture/revised-design.md` at commit `5898afe`, approved for implementation by the owner on 2026-11-29 (AGENTS.md step 5). Where this plan and the design differ, the design wins. Gaps found while planning are listed in §3 for decision; none is applied here. |
+| Approved design | `docs/architecture/revised-design.md` at commit `5898afe`, approved for implementation by the owner on 2026-11-29 (AGENTS.md step 5). Amended at the WP0 checkpoint by UD-28 and UD-29 (design §26). Where this plan and the design differ, the design wins. Gaps found while planning are listed in §3 for decision; none is applied here. |
 | Scope | Increment 1 (design §2): WP0–WP7 from design §18, run entirely on hand-written fixtures, plus E-6 and E-1, deployed. **Not in scope:** live GitHub, Slack and OpenAI adapters; E-3, E-4, E-5, E-8, E-10; the `judge_link` eval (all Increment 2). |
 | Inputs | Design §1–§25; `docs/requirements-analysis.md` (RA v1.7); the parts of `proposal-claude.md` (PC) the design keeps normative (§4.5, §4.6, §4.9, §4.11, §4.12, §4.14); `docs/runbooks/scenario-runbook.md` (source for the WP7 fixtures and for E-1); `docs/architecture/plan-review-2026-11-28.md`, "Design Review Implementation Tasks (round 4)" T1–T4 |
 | Branch | `docs/increment-1-plan`, from `docs/plan-review-rounds-3-4` at `5898afe`. |
@@ -490,7 +490,7 @@ Before writing the T5, PR-G, issue or baseline fixtures, WP7 drafts this amendme
 - **Runbook Part C:** T5's text names the orders list endpoint.
 - **Runbook Part D:** PR-G's change and body name the same endpoint; a new issue for Alex's order-history task; the order-history component file on `main`.
 - **Runbook Part E:** the order-history mapping (component → orders list endpoint) and the new task link.
-- **RA:** §12 S-5b updated, and a new UD entry (UD-28) recording why.
+- **RA:** §12 S-5b updated, and a new UD entry (UD-30; UD-28 and UD-29 went to the WP0 checkpoint) recording why.
 - **Expected results:**
   - With no variant, T5 passes the new task's prefilter, PR-G is a candidate, and the default `judge_link` fixture says `unrelated`, so no link is suggested.
   - With 5b, exactly one (wrong) `implements` link appears (§14.22).
@@ -539,7 +539,7 @@ Texts, authors and structure are copied **verbatim** from the runbook (its "One 
   - E-9: with the clock 30 days later, the same cards.
   - §14.1 (scan), §14.30 (golden half), §14.38 (canary).
 - **Tier B, window and discovery:** §14.6, 8, 20, 32, 33, 34, 45, 46, 59, 60, 61, 74, 75, 85.
-- **Tier C, versions, links, reviews and queue:** §14.2, 7, 10, 17, 29, 35, 39, 40, 41, 42, 43, 48, 49, 51, 53, 54, 55, 66, 67, 68, 69, 71, 73, 77, 78, 81, 82, 84, 86.
+- **Tier C, versions, links, reviews and queue:** §14.2, 7, 10, 17, 29, 35, 39, 40, 41, 42, 43, 48, 49, 51, 53, 54, 55, 66, 67, 68, 69, 71, 73, 77, 78, 81, 82, 84, 86, 89, 90.
 - **Tier D, compare-and-swap barriers:** §14.19, 57, 72, 79.
 - **Tier E, evidence, deletion and restart:** §14.47, 65, 76, 80; the golden halves of §14.24 (the DTO label for each §13.3 state) and §14.44; and §14.12 (Should).
 
@@ -727,6 +727,8 @@ Texts, authors and structure are copied **verbatim** from the runbook (its "One 
 | 86 | "Closed · not merged" and release-branch labels | unit + golden | WP2; WP7 (C) | WP5 |
 | 87 | Design round 4 states (T1–T4) | component + E2E | WP6 | WP5 (5.G) |
 | 88 | `judge_link` quality on S-1, S-2 and the 5b pair | eval | Increment 2 | — |
+| 89 | Reaffirming Unresolved, Not a decision or Superseded after changed evidence (UD-28) | unit + golden + API | WP0 (unit), WP7 (golden), WP5 (API) | WP5 |
+| 90 | A Suggested link re-judged unrelated leaves the queue and can resurface (UD-29) | unit + golden | WP0 (unit), WP7 (golden) | WP5 |
 
 ## Appendix B — Design §20 components → work packages
 
