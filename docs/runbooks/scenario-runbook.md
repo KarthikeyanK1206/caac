@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Proposed**, 2026-11-29, for owner review. Fills FR-EV-01 ("the reference scenario exists in the sandbox Slack workspace and the demo-target repo, and can be rebuilt from a documented runbook") and MIS-13. |
+| Status | **Proposed**, 2026-11-29, for owner review. Part B step 7 (rate limit) added 2026-11-29 under decision P-6 of `docs/plans/increment-1-implementation-plan.md`. Fills FR-EV-01 ("the reference scenario exists in the sandbox Slack workspace and the demo-target repo, and can be rebuilt from a documented runbook") and MIS-13. |
 | Source | `docs/requirements-analysis.md` §12 (scenarios S-1…S-5), `docs/architecture/revised-design.md` (§1 credentials, §5 window and lookback, §6 contract rules, §19 E-1). |
 | Who does what | People post the Slack messages from their own accounts and click the GitHub buttons. CAAC never writes to Slack or GitHub (NFR-SF-01); its tokens stay read-only. Creating the demo-target repo needs the owner's approval (CON-05). |
 | One source of truth | The hand-written fixtures (WP7) copy this runbook's text, authors and structure exactly, so fixture mode and live mode show the same scenario. Never record live Slack content into `fixtures/` (R2-13). |
@@ -73,7 +73,8 @@ Run every step in `#caac-e1` so the scenario channels are never damaged. Record 
 4. **Deleted root without replies.** Priya posts `E-1 check: lone root.` and deletes it. Record the error when CAAC reads that thread by its timestamp (expected: a thread-level "not found", such as `thread_not_found`).
 5. **Deleted root with replies.** Priya posts a root, Sam replies, Priya deletes the root. Record whether Slack returns a "This message was deleted" placeholder with the replies, or an error.
 6. **Channel the bot can't read.** Create `#caac-e1-left`, invite the bot, post one message, then remove the bot (`/remove @CAAC (read-only)`). Record the error when reading that channel (expected: a channel-level or access error, such as `not_in_channel` or `channel_not_found`). CAAC must treat this as a failure, never as a deletion.
-7. Remove `#caac-e1` from the whitelist afterwards.
+7. **Rate limit.** Nobody posts anything. The script reads the step 1 thread with `conversations.replies` 30 times in a row, without pausing. Record whether any read returns HTTP 429; if one does, record which read it was and the `Retry-After` value.
+8. Remove `#caac-e1` from the whitelist afterwards.
 
 ## Part C. Scenario conversations (before Increment 2)
 
