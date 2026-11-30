@@ -1,0 +1,50 @@
+{
+  "name": "caac",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Context-Aware API Catch-up (CAAC), course project for CSCI 599 IUI",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "imports": {
+    "#shared/*": "./shared/*"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.server.json && tsc -p tsconfig.client.json",
+    "lint": "eslint .",
+    "deps": "depcruise server shared client --config .dependency-cruiser.cjs",
+    "test:unit": "vitest run --project unit",
+    "test:commands": "vitest run --project commands",
+    "test:golden": "vitest run --project golden",
+    "test:api": "vitest run --project api",
+    "test:arch": "vitest run --project arch",
+    "test:component": "vitest run --project component",
+    "test:e2e": "playwright test",
+    "gate": "node scripts/gate.ts"
+  },
+  "dependencies": {
+    "better-sqlite3": "13.2.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@playwright/test": "1.65.1",
+    "@types/better-sqlite3": "9.6.0",
+    "@types/node": "24.19.4",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "dependency-cruiser": "18.9.0",
+    "eslint": "9.39.5",
+    "eslint-plugin-react": "7.37.5",
+    "globals": "17.14.0",
+    "jsdom": "31.0.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
+  }
+}

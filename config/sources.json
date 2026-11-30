@@ -1,0 +1,18 @@
+{
+  "fixture": {
+    "slack": {
+      "workspaceDomain": "caac-fixture.slack.com",
+      "channels": [
+        { "id": "C0FXBACKAPI", "name": "backend-api", "whitelisted": true },
+        { "id": "C0FXFRONTND", "name": "frontend", "whitelisted": true },
+        { "id": "C0FXPRODINT", "name": "product-internal", "whitelisted": false }
+      ]
+    },
+    "github": {
+      "owner": "caac-fixture",
+      "repo": "caac-demo-target",
+      "defaultBranch": "main",
+      "contractPath": "backend/openapi.yaml"
+    }
+  }
+}
