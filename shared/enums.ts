@@ -306,7 +306,7 @@ export const stageStatusSchema = zEnum(STAGE_STATUSES);
 export type StageStatus = z.infer<typeof stageStatusSchema>;
 
 /** One line each in the single Partial banner (DR3-3, K2). A no-mapping run uses its card instead. */
-export const PARTIAL_REASONS = ['slack_unreachable', 'github_unreachable', 'slack_history_too_long', 'newer_results_arrived'] as const;
+export const PARTIAL_REASONS = ['slack_unreachable', 'github_unreachable', 'slack_history_too_long', 'newer_results_arrived', 'decision_analysis_incomplete'] as const;
 export const partialReasonSchema = zEnum(PARTIAL_REASONS);
 export type PartialReason = z.infer<typeof partialReasonSchema>;
 

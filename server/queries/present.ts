@@ -4,7 +4,7 @@
 // display port (store/env.ts).
 //
 // Read-time classification, the PR-state label and the link headline come from rules/ (WP2).
-import type { Card, ImpactCard, LimitedTaskContextCard } from '#shared/dto/cards.ts';
+import type { ImpactCard, LimitedTaskContextCard } from '#shared/dto/cards.ts';
 import type { DecisionDetail, DecisionListItem, DecisionStatusView } from '#shared/dto/decisions.ts';
 import type { LinkItem } from '#shared/dto/links.ts';
 import type { MappingItem } from '#shared/dto/mappings.ts';
@@ -312,6 +312,7 @@ export function impactCard(v: View, s: ImpactState, taskId: number): ImpactCard 
   const component = v.read.getComponent(a.componentId)!;
   const mapping = deriveMapping(v.derive, component);
   const c = classify(v, a);
+  const certainty = a.uncertainReasons.includes('budget_paused') ? 'impact_uncertain' : c.certainty;
   const op = a.changedElements.find((e) => e.ref.kind === 'contract_op')?.ref;
   const firstEndpoint = v.read.getEndpoints(component.id)[0];
   const endpoint =
@@ -327,7 +328,7 @@ export function impactCard(v: View, s: ImpactState, taskId: number): ImpactCard 
   const link = bestLinkForPr(v, a.prNumber);
   const flags: ImpactCard['flags'] = [];
   if (a.relevance.label === 'relevance_uncertain') flags.push({ flag: 'relevance_uncertain', label: label('uncertainty.relevance_uncertain') });
-  if (c.certainty === 'impact_uncertain') flags.push({ flag: 'impact_uncertain', label: label('uncertainty.impact_uncertain') });
+  if (certainty === 'impact_uncertain') flags.push({ flag: 'impact_uncertain', label: label('uncertainty.impact_uncertain') });
   if (!mapping.verified) flags.push({ flag: 'dependency_not_verified', label: label('uncertainty.dependency_not_verified') });
   if (s.availability === 'unavailable') flags.push({ flag: 'evidence_unavailable', label: label('uncertainty.evidence_unavailable') });
   if (s.item.updatedSinceReview) flags.push({ flag: 'updated_since_review', label: label('card.updated_since_review') });
@@ -344,7 +345,7 @@ export function impactCard(v: View, s: ImpactState, taskId: number): ImpactCard 
       status: a.status,
       classification: c.classification,
       classificationChip: c.chip,
-      certainty: c.certainty,
+      certainty,
       uncertainReasons: [...a.uncertainReasons],
       changedElements: a.changedElements.map((e) => ({ ...e, label: changeLabel(e) })),
       citations: [...a.citations],
@@ -376,7 +377,12 @@ export function impactCard(v: View, s: ImpactState, taskId: number): ImpactCard 
             chips: linkChips(v, link),
             flags: link.flags,
           },
-          moreLinksNotChecked: 0,
+          moreLinksNotChecked: v.read.listDecisions().filter((d) => {
+            const judged = v.read.getLinkByPair(d.id, a.prNumber);
+            if (!judged?.judgedAt) return true;
+            const judgedVersion = judged.state === 'suggested' || judged.state === 'not_suggested' ? judged.decisionVersionId : judged.aiDecisionVersionId;
+            return judgedVersion !== d.currentVersionId;
+          }).length,
         }
       : { kind: 'none_found' },
     flags,
@@ -399,10 +405,11 @@ export function limitedCard(v: View, taskId: number): LimitedTaskContextCard {
 }
 
 /** The persona's impact card for (PR, component), with the assessment given or the item's current one. */
-export function cardFor(v: View, taskId: number, prNumber: number, componentId: string, assessmentId?: number): Card | null {
+export function cardFor(v: View, taskId: number, prNumber: number, componentId: string, assessmentId?: number) {
   const item = v.read.getReviewItemByKey(v.viewer, prNumber, componentId);
   if (!item) return null;
-  const shown = assessmentId !== undefined && v.read.getAssessment(assessmentId)?.prNumber === prNumber ? assessmentId : item.currentAssessmentId;
+  const assessment = assessmentId === undefined ? null : v.read.getAssessment(assessmentId);
+  const shown = assessment?.prNumber === prNumber && assessment.componentId === componentId ? assessment.id : item.currentAssessmentId;
   return impactCard(v, deriveImpact(v.derive, item, shown), taskId);
 }
 
@@ -430,7 +437,7 @@ export function mappingItem(v: View, s: MappingState): MappingItem {
 // ── The typed review queue (design §4 projection; R2-9, V2-A, OV4-8, OV5-12, FR-RV-02) ────────────
 const ITEM_TAB = { needs_review: 'needs_review', snoozed: 'remind_later', resolved: 'resolved' } as const;
 
-function impactTask(v: View, item: ReviewItemRow): number | null {
+export function impactTask(v: View, item: ReviewItemRow): number | null {
   const cardId = cardIdFor(item.prNumber, item.componentId);
   const states = v.read.listCatchupStates(v.viewer);
   return (

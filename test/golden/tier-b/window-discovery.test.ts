@@ -68,11 +68,38 @@ it('§14.8 finds a recent reply on an older root but respects the lookback', asy
   const ancient = { offsetMinutes: -45 * day, seq: 51 };
   const found = post(h, old.offsetMinutes, old.seq);
   const skipped = post(h, ancient.offsetMinutes, ancient.seq);
+  post(h, -19 * day, 50, 'Unrelated reply before the window', old);
   post(h, -3, 50, 'Recent reply', old);
   post(h, -2, 51, 'Recent reply', ancient);
   expect((await h.catchup('alex', 1)).status).toBe('ready');
-  expect(seen(h, found)).not.toBeNull();
+  expect(seen(h, found)?.messageDigests).toEqual({
+    [fixtureTs(DEFAULT_RESET_AT, old)]: expect.any(String),
+    [fixtureTs(DEFAULT_RESET_AT, { offsetMinutes: -3, seq: 50 })]: expect.any(String),
+  });
   expect(seen(h, skipped)).toBeNull();
+});
+
+it('keeps a later Scan observation when an overlapping Catch-up has an earlier fixed bound', async () => {
+  const h = await harness();
+  const root = { offsetMinutes: -5, seq: 90 };
+  const subject = post(h, root.offsetMinutes, root.seq, 'Synthetic window overlap');
+  const reply = { offsetMinutes: 2, seq: 90 };
+  h.llm.script({ task: 'extract_decisions', match: (input) => JSON.stringify(input).includes('Synthetic window overlap'), output: { candidates: [] } });
+  const barrier = h.control.barriers.pause({ port: 'github', method: 'getPull' });
+  const catchup = await h.startCatchup('alex', 1);
+  await barrier.reached;
+  try {
+    post(h, reply.offsetMinutes, reply.seq, 'Reply after the Catch-up bound', root);
+    h.control.clock.set(time(5));
+    await h.scan('priya');
+    const broader = seen(h, subject);
+    expect(broader?.messageDigests?.[fixtureTs(DEFAULT_RESET_AT, reply)]).toEqual(expect.any(String));
+    barrier.release();
+    expect(partial(await catchup.finished())?.reasons).toContain('newer_results_arrived');
+    expect(seen(h, subject)).toEqual(broader);
+  } finally {
+    barrier.release();
+  }
 });
 
 it('§14.32 and §14.45 resume inside a dense slice, restarting from since after a process restart', async () => {

@@ -44,7 +44,7 @@ export function createDiscovery(deps: PipelineDeps) {
     return slices.length ? channels.map(({ id }) => ({ channelId: id, slices })) : [];
   }
 
-  async function read(since: string, until: string, prior?: Continuation, check = () => {}) {
+  async function read(since: string, until: string, slack: PipelineDeps['slack'], prior?: Continuation, check = () => {}) {
     const budget = createPageBudget(deps.limits.slack.pageCapPerRun);
     const start = historyStart(since, deps.limits.window.lookbackDays);
     const requests = [...(prior?.pending ?? [])];
@@ -71,7 +71,7 @@ export function createDiscovery(deps: PipelineDeps) {
       // One Slack page can cover several adjacent slices. Translate its stopping
       // timestamp back into whole unread slices and a single partial slice.
       const combined = { oldest: range.slices[0]!.oldest, latest: unreadThrough(range) };
-      const history = await scanHistory(deps.slack, range.channelId, [combined], budget, check);
+      const history = await scanHistory(slack, range.channelId, [combined], budget, check);
       check();
       for (const thread of selectWindowThreads(range.channelId, history.messages, since)) {
         threads.set(threadKey(thread.channelId, thread.rootTs), thread);
@@ -110,14 +110,14 @@ export function createDiscovery(deps: PipelineDeps) {
   return {
     read,
     scanSince: (personaId: string) => scanStarts.get(personaId),
-    async forRun(run: ActiveRun): Promise<Discovery> {
+    async forRun(run: ActiveRun, slack: PipelineDeps['slack']): Promise<Discovery> {
       const { window, taskId, kind, epoch } = run.snapshot;
       const { since, until } = window;
       const key = JSON.stringify([run.personaId, taskId, kind, window.kind, since]);
       const capture = canonicalJson(run.captured);
       const old = continuations.get(key);
       const prior = old?.epoch === epoch && old.capture === capture && old.until <= until ? old : undefined;
-      const result = await read(since, until, prior, () => run.check());
+      const result = await read(since, until, slack, prior, () => run.check());
       run.check();
       run.onFinish = () => {
         const keep = result.pending.length > 0 && (result.capped || prior) && !run.reasons.has('newer_results_arrived');

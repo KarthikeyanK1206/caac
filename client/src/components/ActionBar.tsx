@@ -55,7 +55,6 @@ export function displayedActions(actions: readonly ActionState[], evidenceState:
   return actions.map((a) => {
     if (recheck === 'checking' && isResolving(a.action)) return { ...a, enabled: false, reason: 'checking_evidence' };
     if (recheck === 'failed' && isResolving(a.action)) return { ...a, enabled: false, reason: 'evidence_unavailable' };
-    if (recheck === 'ok' && !a.enabled && a.reason === 'checking_evidence') return { ...a, enabled: true, reason: null };
     return a;
   });
 }

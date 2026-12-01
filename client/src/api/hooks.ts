@@ -59,7 +59,7 @@ export type PollState = { status: 'idle' } | { status: 'polling' | 'done'; snaps
  * Poll GET /api/runs/:id until the run is no longer running. A 404 means the run was lost (a restart,
  * design §5): the caller offers Retry. Each snapshot is handed to `onSnapshot`.
  */
-export function usePolledRun(runId: string | null, onSnapshot?: (snapshot: RunSnapshot) => void): PollState {
+export function usePolledRun(runId: string | null, onSnapshot?: (snapshot: RunSnapshot) => void, retry = 0): PollState {
   const { api, pollMs } = useApp();
   const route = useErrorRouter();
   const [state, setState] = useState<PollState>({ status: 'idle' });
@@ -93,7 +93,7 @@ export function usePolledRun(runId: string | null, onSnapshot?: (snapshot: RunSn
       live = false;
       if (timer) clearTimeout(timer);
     };
-  }, [api, pollMs, runId, route]);
+  }, [api, pollMs, runId, route, retry]);
 
   return state;
 }

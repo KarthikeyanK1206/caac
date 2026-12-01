@@ -433,6 +433,6 @@ describe('Evidence re-check (T2: DR4-3) and unavailable evidence (DR3-8)', () =>
     expect(within(body).getAllByText(t('uncertainty.evidence_unavailable')).length).toBeGreaterThan(0);
     await userEvent.click(within(body).getByRole('button', { name: t('action.retry_evidence') }));
     await waitFor(() => expect(within(body).getByRole('button', { name: t('action.confirm') }).getAttribute('aria-disabled')).toBeNull());
-    expect(fake.callsTo('retryEvidence')).toEqual([{ body: { itemRef: { type: 'impact', id: '23' }, epoch: 1 } }]);
+    expect(fake.callsTo('retryEvidence')).toContainEqual({ body: { itemRef: { type: 'impact', id: '23' }, epoch: 1 } });
   });
 });

@@ -11,7 +11,7 @@
 //   within the budget, so a thread that always fails doesn't starve the others (OV5-11).
 // - Referenced threads: Slack permalinks in a PR's title and body, allowlisted or not (X-5).
 import { classifySourceError, PAGE_CAP_CODE, slackError, type SourceFailure } from './errors.ts';
-import type { SlackMessage, SlackPort } from './ports.ts';
+import type { SlackMessage, SlackPort, SlackReplyWindow } from './ports.ts';
 import { addDays, compareSlackTs, isoToSlackTs, previousSlackTs } from './slackTime.ts';
 
 /** UD-17: thread starts at most 30 days before the window. A larger configured lookback is capped. */
@@ -233,12 +233,12 @@ export function extractReferencedThreads(texts: readonly string[], workspaceDoma
 }
 
 /** The root and every reply of a thread, page by page; more than `maxPages` pages is a page cap. */
-export async function readWholeThread(slack: SlackPort, channelId: string, rootTs: string, maxPages: number, before?: string): Promise<SlackMessage[]> {
+export async function readWholeThread(slack: SlackPort, channelId: string, rootTs: string, maxPages: number, replyWindow?: SlackReplyWindow): Promise<SlackMessage[]> {
   const messages: SlackMessage[] = [];
   let cursor: string | null = null;
   for (let page = 0; ; page += 1) {
     if (page >= maxPages) throw slackError(PAGE_CAP_CODE, `thread ${channelId}:${rootTs} has more than ${maxPages} pages`);
-    const result = await slack.readThread(channelId, rootTs, cursor, before);
+    const result = await slack.readThread(channelId, rootTs, cursor, replyWindow);
     messages.push(...result.messages);
     if (result.nextCursor === null) return messages;
     cursor = result.nextCursor;

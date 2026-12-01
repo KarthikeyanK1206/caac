@@ -6,9 +6,11 @@
 import type { FastifyInstance } from 'fastify';
 import { createApplication } from '../../../server/main.ts';
 import { createFakeClock } from '../../../server/sources/clock.ts';
+import type { LlmLogEvent } from '../../../server/llm/gateway.ts';
+import type { PromptSet } from '../../../server/llm/prompts/index.ts';
 import { ACCESS_CODE, ADMIN_CODE } from '../../api/harness.ts';
 import { DraftLlmProvider } from './draftProvider.ts';
-import type { LimitsConfig } from '#shared/config.ts';
+import type { LimitsConfig, RulesConfig } from '#shared/config.ts';
 import type { RunSnapshot } from '#shared/dto/runs.ts';
 import type { LlmTask, Variant } from '#shared/enums.ts';
 import type { HumanCommands, HumanContext } from '../../../server/commands/human-api.ts';
@@ -33,6 +35,8 @@ export interface HarnessOptions {
   readonly resetAt?: string;
   /** Adjust limits.json for a test (page cap, known-thread budget, judging cap, TTL, spend cap). */
   readonly limits?: (defaults: LimitsConfig) => LimitsConfig;
+  readonly rules?: (defaults: RulesConfig) => RulesConfig;
+  readonly prompts?: (defaults: PromptSet) => PromptSet;
   /** A database file for restart and canary tests; default in-memory. */
   readonly databaseFile?: string;
 }
@@ -49,6 +53,7 @@ export interface ScriptedLlmOutput {
 export interface HarnessLlm {
   /** Every request the provider received since the last clear(), with its real requestKey. */
   calls(): readonly RecordedLlmCall[];
+  outcomes(): readonly LlmLogEvent[];
   script(entry: ScriptedLlmOutput): void;
   clear(): void;
 }
@@ -83,7 +88,7 @@ export interface GoldenHarness {
   /** POST /api/assessments/retry for one pair (explain/retry run). */
   retry(personaId: string, input: { prNumber: number; componentId: string; taskId: number; runId: string }): Promise<RunSnapshot>;
   /** Drops every in-memory structure (runs, continuations, caches) and keeps the database. */
-  restart(): Promise<void>;
+  restart(policy?: Pick<HarnessOptions, 'limits' | 'rules' | 'prompts'>): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -94,14 +99,19 @@ export const createGoldenHarness: HarnessFactory = async (options = {}) => {
   const draft = options.llm === 'drafts' ? new DraftLlmProvider(scenario, loadLlmDrafts()) : null;
   const clock = createFakeClock(options.resetAt ?? DEFAULT_RESET_AT);
   const recorded: RecordedLlmCall[] = [];
+  const outcomes: LlmLogEvent[] = [];
   const lines: string[] = [];
   const scripts: Array<{ entry: ScriptedLlmOutput; left: number }> = [];
+  let policy = { limits: options.limits, rules: options.rules, prompts: options.prompts };
   const build = () => createApplication({
     databaseFile: options.databaseFile ?? ':memory:',
     clock, latency: false, variant: options.variant ?? 'none', studyPersonaId: options.studyPersona ?? null,
-    ...(options.limits ? { limits: options.limits } : {}),
+    ...(policy.limits ? { limits: policy.limits } : {}),
+    ...(policy.rules ? { rules: policy.rules } : {}),
+    ...(policy.prompts ? { prompts: policy.prompts } : {}),
     http: { accessCode: ACCESS_CODE, adminCode: ADMIN_CODE, cookieSecret: 'x'.repeat(40) },
     logStream: { write: (line) => lines.push(line) },
+    llmLog: (event) => outcomes.push(event),
     provider: (fixture) => {
       const delegate = draft ?? fixture;
       return {
@@ -153,8 +163,9 @@ export const createGoldenHarness: HarnessFactory = async (options = {}) => {
     get human() { return runtime.human; },
     llm: {
       calls: () => [...recorded],
+      outcomes: () => [...outcomes],
       script: (entry) => scripts.push({ entry, left: entry.times ?? Infinity }),
-      clear: () => { recorded.length = 0; },
+      clear: () => { recorded.length = 0; outcomes.length = 0; },
     },
     logs: { lines: () => [...lines], clear: () => { lines.length = 0; } },
     databaseFile: options.databaseFile ?? null,
@@ -172,10 +183,11 @@ export const createGoldenHarness: HarnessFactory = async (options = {}) => {
     async startCatchup(personaId, taskId, input) { return handle(personaId, runtime.pipeline.startCatchup(personaId, taskId, input?.since)); },
     async scan(personaId, input) { return (await harness.startScan(personaId, input)).finished(); },
     async startScan(personaId, input) { return handle(personaId, runtime.pipeline.startScan(personaId, input?.since)); },
-    async retry() { throw new Error('Assessment retry is scheduled for WP5 tier 5.C.'); },
-    async restart() {
+    async retry(personaId, input) { return handle(personaId, runtime.pipeline.retryAssessment(personaId, input)).finished(); },
+    async restart(next) {
       if (!options.databaseFile) throw new Error('Restart requires a file database.');
       await runtime.app.close();
+      policy = { ...policy, ...next };
       runtime = build();
       await runtime.app.ready();
     },
@@ -190,24 +202,25 @@ export const REPORT_KEYS_VARIANTS: readonly Variant[] = ['none', '5a', '5b'];
 /**
  * Report keys (plan §13.1): run the base scenario once per variant with the draft provider and return
  * every recorded call; `node scripts/fixture-tools.ts materialize <file>` then writes fixtures/llm and
- * fixtures/variants named by the real request keys. Every persona's tasks are caught up, then a scan
- * runs, then the tasks again, so both "a catch-up created the decision" and "a scan created it" paths
- * (and the known-pair judging that follows a scan, §14.39) are recorded.
+ * fixtures/variants named by the real request keys. Each run order starts with a fresh baseline.
  */
-export async function reportKeys(create: HarnessFactory): Promise<RecordedLlmCall[]> {
+export async function reportKeys(create: HarnessFactory, verify?: (harness: GoldenHarness) => void): Promise<RecordedLlmCall[]> {
   const scenario = loadScenario();
   const tasks = fixturePersonas().flatMap((p) => tasksOf(scenario, p.id).map((task) => ({ persona: p.id, task })));
   const scanner = fixturePersonas()[0]!.id;
   const calls: RecordedLlmCall[] = [];
   for (const variant of REPORT_KEYS_VARIANTS) {
-    const harness = await create({ variant, llm: 'drafts' });
-    try {
-      for (const { persona, task } of tasks) await harness.catchup(persona, task);
-      await harness.scan(scanner);
-      for (const { persona, task } of tasks) await harness.catchup(persona, task);
-      calls.push(...harness.llm.calls());
-    } finally {
-      await harness.close();
+    for (const scanFirst of [false, true]) {
+      const harness = await create({ variant, llm: 'drafts' });
+      try {
+        if (!scanFirst) for (const { persona, task } of tasks) await harness.catchup(persona, task);
+        await harness.scan(scanner);
+        for (const { persona, task } of tasks) await harness.catchup(persona, task);
+        verify?.(harness);
+        calls.push(...harness.llm.calls());
+      } finally {
+        await harness.close();
+      }
     }
   }
   return calls;

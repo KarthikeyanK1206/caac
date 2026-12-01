@@ -32,12 +32,18 @@ interface RunbookThread {
 }
 
 /** Part C threads for one scenario key: roots start threads, replies join the last root in their channel. */
-function partCThreads(key: string): RunbookThread[] {
-  const body = section(new RegExp(`^### ${key}, `));
+function partCThreads(key: string, body = section(new RegExp(`^### ${key}, `))): RunbookThread[] {
   const headingChannel = /\(`#([a-z0-9-]+)`/.exec(body[0]!)?.[1];
   const threads: RunbookThread[] = [];
   let speaker: { author: string; reply: boolean; channel: string } | null = null;
+  let quotedMessage: RunbookThread['messages'][number] | null = null;
   for (const line of body.slice(1)) {
+    const quote = /^\s*>(?: (.*))?$/.exec(line);
+    if (quote && quotedMessage) {
+      quotedMessage.text += '\n' + (quote[1] ?? '');
+      continue;
+    }
+    quotedMessage = null;
     const reaction = /\*\*(\w+)\*\* adds a (\S+) reaction to the root/.exec(line);
     if (reaction) {
       const name = EMOJI[reaction[2]!] ?? reaction[2]!;
@@ -49,19 +55,23 @@ function partCThreads(key: string): RunbookThread[] {
       speaker = { channel: item[1] ?? headingChannel!, author: personaByName(item[2]!).slackUserId, reply: (item[3] ?? '').startsWith('reply') };
       continue;
     }
-    const quote = /^\s*> (.*)$/.exec(line);
     if (quote && speaker) {
-      const message = { author: speaker.author, text: quote[1]! };
+      const message = { author: speaker.author, text: quote[1] ?? '' };
       const open = [...threads].reverse().find((t) => t.channel === speaker!.channel);
       if (speaker.reply && open) open.messages.push(message);
       else threads.push({ channel: speaker.channel, messages: [message], rootReactions: [] });
       speaker = null;
+      quotedMessage = message;
     }
   }
   return threads;
 }
 
 describe('Part C: every quoted Slack message equals its fixture (text, author, channel, structure)', () => {
+  it('keeps every line of a quoted message, including a blank quoted line', () => {
+    const [thread] = partCThreads('T1', ['### T1, example (`#backend-api`)', '1. **Priya** (root):', '   > First', '   >', '   > Third']);
+    expect(thread?.messages[0]?.text).toBe('First\n\nThird');
+  });
   it.each(['T1', 'T2', 'T3', 'T4', 'T5'])('%s', (key) => {
     const expected = partCThreads(key);
     const fixtures = s.threads.filter((t) => new RegExp(`^${key}[a-z]?$`).test(t.key)).sort((a, b) => (a.key < b.key ? -1 : 1));

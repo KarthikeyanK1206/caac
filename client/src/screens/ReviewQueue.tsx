@@ -10,10 +10,12 @@ import { QUEUE_TABS } from '#shared/enums.ts';
 import type { VocabularyKey } from '#shared/vocabulary.ts';
 import { label } from '#shared/vocabulary.ts';
 import { useApp } from '../app/context.tsx';
+import { useEvidence } from '../app/evidence.ts';
 import { useLoad } from '../api/hooks.ts';
 import { Button } from '../components/Button.tsx';
 import { ChangeCard } from '../components/ChangeCard.tsx';
 import { DecisionDetailPanel } from '../components/DecisionDetail.tsx';
+import { EvidenceContent } from '../components/EvidenceRow.tsx';
 import { FilterChips } from '../components/FilterChips.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { LinkRow } from '../components/LinkRow.tsx';
@@ -43,6 +45,7 @@ export function ReviewQueue() {
   const counts = queue.data?.counts;
   const items = queue.data?.items ?? [];
   const selectedKey = selected ? keyOf(selected) : null;
+  const focusKey = items.some((item) => keyOf(item) === selectedKey) ? selectedKey : null;
 
   const onTabKey = (event: KeyboardEvent, index: number) => {
     const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
@@ -73,7 +76,7 @@ export function ReviewQueue() {
                 className="list-item"
                 data-list-item
                 aria-current={key === selectedKey ? 'true' : undefined}
-                tabIndex={key === selectedKey || (!selectedKey && i === 0) ? 0 : -1}
+                tabIndex={key === focusKey || (!focusKey && i === 0) ? 0 : -1}
                 onClick={() => setSelected(item)}
                 onKeyDown={(event) => listKeys(event, listRef.current, (index) => setSelected(items[index] ?? null))}
               >
@@ -168,9 +171,28 @@ function QueueDetail({ item, headingId, onReplace }: { item: ReviewQueueItem; he
         </span>
       </div>
       {item.type === 'impact' ? <ChangeCard card={item.item} labels={UNDO_LAST} onReplace={(card) => onReplace({ ...item, item: card })} /> : null}
-      {item.type === 'link' ? <LinkRow as="div" link={item.item} labels={UNDO_LAST} onReplace={(link) => onReplace({ ...item, item: link })} /> : null}
+      {item.type === 'link' ? <QueueLink item={item} onReplace={onReplace} /> : null}
       {item.type === 'decision' ? <DecisionDetailPanel id={item.item.id} headingId={decisionHeadingId} labels={UNDO_LAST} /> : null}
       <History entityType={entity.entityType} entityId={entity.entityId} />
+    </>
+  );
+}
+
+function QueueLink({ item, onReplace }: { item: Extract<ReviewQueueItem, { type: 'link' }>; onReplace: (item: ReviewQueueItem) => void }) {
+  const { api } = useApp();
+  const { id } = item.item.decision;
+  const detail = useLoad(() => api.call('decision', { params: { id } }), [api, id, item.item.binding.threadObservationId]);
+  const threadRef = detail.data?.thread.ref;
+  const slack = useEvidence(threadRef ?? null, item.item.binding.threadObservationId);
+  const pr = useEvidence({ kind: 'pr', number: item.item.pr.number }, item.item.binding.prObservationId);
+  const available = (result: typeof slack) => result.data?.availability === 'available' || result.data?.deleted === true;
+  const reviewEvidence = detail.loading || slack.loading || pr.loading ? 'checking'
+    : available(slack) && available(pr) ? 'available' : 'unavailable';
+  return (
+    <>
+      {threadRef ? <EvidenceContent result={slack} /> : null}
+      <EvidenceContent result={pr} />
+      <LinkRow as="div" link={item.item} {...(threadRef ? { threadRef } : {})} reviewEvidence={reviewEvidence} labels={UNDO_LAST} onReplace={(link) => onReplace({ ...item, item: link })} />
     </>
   );
 }

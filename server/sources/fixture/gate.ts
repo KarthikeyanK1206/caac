@@ -57,10 +57,12 @@ interface PendingBarrier {
   reach(): void;
 }
 
-export function createFixtureGate(options?: { readonly latencyMs?: FixtureLatency }): FixtureGate {
+export function createFixtureGate(options?: { readonly latencyMs?: FixtureLatency; readonly concurrency?: Readonly<Record<'github' | 'slack', number>> }): FixtureGate {
   let faults: Fault[] = [];
   let barriers: PendingBarrier[] = [];
   const counts = new Map<string, number>();
+  const inFlight = { github: 0, slack: 0 };
+  const queued = { github: [] as Array<() => void>, slack: [] as Array<() => void> };
 
   const faultControl: FaultControl = {
     inject(match, error, times) {
@@ -110,11 +112,7 @@ export function createFixtureGate(options?: { readonly latencyMs?: FixtureLatenc
     },
   };
 
-  return {
-    faults: faultControl,
-    barriers: barrierControl,
-    counters,
-    async run<T>(call: FixtureCall, compute: () => T, toError: (fault: FaultError) => Error): Promise<T> {
+  async function dispatch<T>(call: FixtureCall, compute: () => T, toError: (fault: FaultError) => Error): Promise<T> {
       const key = `${call.port}:${call.method}`;
       counts.set(key, (counts.get(key) ?? 0) + 1);
 
@@ -143,6 +141,27 @@ export function createFixtureGate(options?: { readonly latencyMs?: FixtureLatenc
 
       if (!outcome.ok) throw outcome.error;
       return outcome.value;
+  }
+
+  return {
+    faults: faultControl,
+    barriers: barrierControl,
+    counters,
+    async run(call, compute, toError) {
+      const port = call.port;
+      if (port === 'llm' || !options?.concurrency) return dispatch(call, compute, toError);
+      if (inFlight[port] >= options.concurrency[port]) {
+        await new Promise<void>((resume) => queued[port].push(resume));
+      } else {
+        inFlight[port]++;
+      }
+      try {
+        return await dispatch(call, compute, toError);
+      } finally {
+        const resume = queued[port].shift();
+        if (resume) resume();
+        else inFlight[port]--;
+      }
     },
   };
 }

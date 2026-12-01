@@ -41,7 +41,8 @@ export function Decisions() {
     },
     [announce],
   );
-  const poll = usePolledRun(scanId, onSnapshot);
+  const [pollRetry, setPollRetry] = useState(0);
+  const poll = usePolledRun(scanId, onSnapshot, pollRetry);
 
   const scan = () => {
     setScanError(false);
@@ -121,6 +122,11 @@ export function Decisions() {
       {failed && !scanning ? (
         <Notice lines={[label('decisions.slack_unreachable')]} tone="plain">
           <Button onClick={scan}>{t('action.retry')}</Button>
+        </Notice>
+      ) : null}
+      {poll.status === 'error' ? (
+        <Notice lines={[label('save.network')]} tone="plain">
+          <Button onClick={() => setPollRetry((value) => value + 1)}>{t('action.retry')}</Button>
         </Notice>
       ) : null}
       {!scanning && snapshot

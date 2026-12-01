@@ -1,6 +1,8 @@
 // GET /api/updates: all updates in the window, unfiltered, source-linked and without the LLM (FR-CU-06).
 import { z } from 'zod';
 import { evidenceRefSchema } from '../evidence.ts';
+import { partialReasonSchema } from '../enums.ts';
+import { labelRefSchema } from '../vocabulary.ts';
 import { isoDateTimeSchema } from '../ids.ts';
 import { epochSchema } from './common.ts';
 import { channelRefSchema } from './decisions.ts';
@@ -22,4 +24,5 @@ export const updatesResponseSchema = z.object({
     }),
   ),
   epoch: epochSchema,
+  problems: z.array(z.object({ reason: partialReasonSchema, label: labelRefSchema })).optional(),
 });

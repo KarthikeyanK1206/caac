@@ -87,6 +87,7 @@ export interface GatewayConfig {
   readonly model: string;
   readonly limits: LimitsConfig;
   readonly rules: RulesConfig;
+  readonly prompts?: PromptSet;
   readonly log?: (event: LlmLogEvent) => void;
   /** Validated outputs kept in memory, by requestKey (default 500; the oldest is dropped first). */
   readonly cacheEntries?: number;
@@ -169,7 +170,7 @@ type Attempt =
   | { readonly kind: 'failed'; readonly reason: LlmFailureReason; readonly called: boolean };
 
 export function createLlmGateway(config: GatewayConfig): LlmGateway {
-  const prompts = createPrompts(config.rules.llmOutput);
+  const prompts = config.prompts ?? createPrompts(config.rules.llmOutput);
   const limiter = createLimiter(config.limits.concurrency.llm);
   const cache = new Map<string, { readonly output: unknown; readonly notes: readonly ValidationIssue[] }>();
   /** ≤ 0 disables the cache (review #9). */

@@ -78,7 +78,7 @@ export interface HumanCommands {
 
 export interface AdminCommands {
   /** Increments reset_epoch, clears app tables and loads the baseline, in one transaction (design §9 item 5). */
-  reset(input: { mode: AppMode; variant: Variant; studyPersonaId: string | null }): CommandResult<{ epoch: number }>;
+  reset(input: { mode: AppMode; variant: Variant; studyPersonaId: string | null; expectedEpoch?: number }): CommandResult<{ epoch: number }>;
 }
 
 export function createHumanCommands(store: Store, clock: Clock): HumanCommands {

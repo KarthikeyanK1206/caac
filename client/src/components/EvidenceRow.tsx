@@ -11,12 +11,15 @@ import { t } from '../lib/text.ts';
 import { StatusChip } from './StatusChip.tsx';
 
 export function EvidenceRow({ evidenceRef, title }: { evidenceRef: EvidenceRef; title?: ReactNode }) {
-  const { data, loading, error } = useEvidence(evidenceRef);
+  return <EvidenceContent result={useEvidence(evidenceRef)} title={title} />;
+}
+
+export function EvidenceContent({ result: { data, loading, error }, title }: { result: ReturnType<typeof useEvidence>; title?: ReactNode }) {
   return (
     <div className="evidence-row" aria-busy={loading ? 'true' : undefined}>
       {title ? <div className="evidence-row__head">{title}</div> : null}
       {loading ? <div className="skeleton-line" /> : null}
-      {error || data?.availability === 'unavailable' ? <StatusChip label={label('uncertainty.evidence_unavailable')} /> : null}
+      {error || (data?.availability === 'unavailable' && !data.deleted) ? <StatusChip label={label('uncertainty.evidence_unavailable')} /> : null}
       {data?.deleted ? <StatusChip label={label('thread.deleted_in_slack')} /> : null}
       {data?.digestStatus === 'changed' ? <StatusChip label={label('status.changed_since_analysis')} /> : null}
       {data?.excerpt ? <Excerpt excerpt={data.excerpt} /> : null}

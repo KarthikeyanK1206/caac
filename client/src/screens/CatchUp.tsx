@@ -53,6 +53,7 @@ export function CatchUp() {
 
   const [display, setDisplay] = useState<Display | null>(null);
   const [pollId, setPollId] = useState<string | null>(null);
+  const [pollRetry, setPollRetry] = useState(0);
   const [displayedRun, setDisplayedRun] = useState<string | null>(null);
   const [since, setSince] = useState('');
   const [runSince, setRunSince] = useState<string | undefined>(undefined);
@@ -60,6 +61,7 @@ export function CatchUp() {
   const [startError, setStartError] = useState(false);
   const [showUpdates, setShowUpdates] = useState(false);
   const previous = useRef<RunSnapshot | null>(null);
+  const admission = useRef(0);
   const order = useRef<string[]>([]);
 
   const start = useCallback(
@@ -69,14 +71,16 @@ export function CatchUp() {
       setShowUpdates(false);
       setRunSince(from);
       previous.current = null;
+      const attempt = ++admission.current;
       api.call('startCatchup', { body: from ? { taskId, since: from } : { taskId } }).then(
         ({ runId }) => {
+          if (attempt !== admission.current) return;
           setDisplay((d) => (d ? { ...d, status: 'running', stages: [], notices: [] } : null));
           setDisplayedRun(runId);
           setPollId(runId);
         },
         (error: unknown) => {
-          if (!route(error)) setStartError(true);
+          if (attempt === admission.current && !route(error)) setStartError(true);
         },
       );
     },
@@ -109,6 +113,7 @@ export function CatchUp() {
     );
     return () => {
       live = false;
+      admission.current++;
     };
     // focusCard only matters when the task changes.
   }, [api, taskId, start, route]);
@@ -135,7 +140,7 @@ export function CatchUp() {
     },
     [announce],
   );
-  const poll = usePolledRun(pollId, onSnapshot);
+  const poll = usePolledRun(pollId, onSnapshot, pollRetry);
 
   useEffect(() => {
     if (!taskId && tasks.data && tasks.data.tasks.length > 0) picker.current?.focus();
@@ -143,7 +148,7 @@ export function CatchUp() {
 
   const taskList = tasks.data?.tasks ?? [];
   const task = taskList.find((x) => x.id === taskId) ?? null;
-  const running = display?.status === 'running' || (poll.status === 'polling' && display?.status !== 'failed');
+  const running = poll.status !== 'error' && poll.status !== 'lost' && (display?.status === 'running' || poll.status === 'polling');
   const lost = poll.status === 'lost';
   const cards = display?.cards ?? [];
   const displayed = stableOrder(order.current, cards.map((c) => c.cardId), expanded);
@@ -165,7 +170,11 @@ export function CatchUp() {
       <div className="screen-head">
         <h1 id={headingId}>{t('nav.catchup')}</h1>
         <div className="toolbar">
-          <select ref={picker} aria-labelledby={headingId} value={taskId ?? ''} onChange={(e) => setParams(e.target.value ? { task: e.target.value } : {})}>
+          <select ref={picker} aria-labelledby={headingId} value={taskId ?? ''} onChange={(e) => setParams(e.target.value ? { task: e.target.value } : {})} onKeyDown={(event) => {
+            if (taskId || event.key !== 'ArrowDown' || !taskList.length) return;
+            event.preventDefault();
+            setParams({ task: String(taskList[0]!.id) });
+          }}>
             <option value="" disabled />
             {taskList.map((x) => (
               <option key={x.id} value={x.id}>{`#${x.id} ${x.title}`}</option>
@@ -206,6 +215,11 @@ export function CatchUp() {
       {lost ? (
         <Notice lines={[label('catchup.interrupted')]} tone="plain">
           <Button onClick={() => start(runSince)}>{t('action.retry')}</Button>
+        </Notice>
+      ) : null}
+      {poll.status === 'error' ? (
+        <Notice lines={[label('save.network')]} tone="plain">
+          <Button onClick={() => setPollRetry((value) => value + 1)}>{t('action.retry')}</Button>
         </Notice>
       ) : null}
 
@@ -307,8 +321,11 @@ function Empty({ task, since }: { task: Task; since: string }) {
 export function AllUpdates({ since }: { since: string }) {
   const { api } = useApp();
   const updates = useLoad(() => api.call('updates', { query: { since } }), [api, since]);
+  if (updates.error) return <Notice lines={[label('save.network')]} tone="plain"><Button onClick={updates.reload}>{t('action.retry')}</Button></Notice>;
   if (!updates.data) return <div className="skeleton-line" aria-hidden="true" />;
   return (
+    <>
+    {updates.data.problems?.length ? <Notice kind="partial" lines={updates.data.problems.map(({ label: problem }) => problem)}><Button onClick={updates.reload}>{t('action.refresh')}</Button></Notice> : null}
     <ul className="updates">
       {updates.data.prs.map((pr) => (
         <li key={`pr${pr.number}`} className="chips">
@@ -323,6 +340,7 @@ export function AllUpdates({ since }: { since: string }) {
         </li>
       ))}
     </ul>
+    </>
   );
 }
 

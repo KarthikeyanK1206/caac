@@ -4,7 +4,7 @@
 // Routes register through `define()`, so every one validates its request and response with WP0's schemas.
 import cookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
-import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import Fastify, { LogController, type FastifyInstance, type FastifyRequest } from 'fastify';
 import { existsSync } from 'node:fs';
 import { z } from 'zod';
 import { ROUTES, type RouteName, type RouteSpec } from '#shared/routes.ts';
@@ -13,7 +13,9 @@ import { createAttemptLimiter } from './limiter.ts';
 import { readSession } from './session.ts';
 import type { AppDeps, RouteContext, Registrar } from './types.ts';
 import { registerAdminRoutes } from './routes/admin.ts';
+import { registerEvidenceRoutes } from './routes/evidence.ts';
 import { registerHealthRoute } from './routes/health.ts';
+import { registerItemRoutes } from './routes/items.ts';
 import { registerRunRoutes } from './routes/runs.ts';
 import { registerSessionRoutes } from './routes/session.ts';
 
@@ -28,7 +30,8 @@ export function createApp(deps: AppDeps): FastifyInstance {
   const { config, queries, clock } = deps;
   const app = Fastify({
     logger: deps.logStream ? { level: 'info', stream: deps.logStream } : false,
-    disableRequestLogging: true,
+    logController: new LogController({ disableRequestLogging: true }),
+    routerOptions: { maxParamLength: 2048 },
     bodyLimit: 256 * 1024,
     trustProxy: config.trustedProxies === undefined ? false : typeof config.trustedProxies === 'string' ? config.trustedProxies : [...config.trustedProxies],
   });
@@ -69,7 +72,7 @@ export function createApp(deps: AppDeps): FastifyInstance {
     if (spec.guard === 'persona') {
       if (session.persona === undefined || !config.roster.personas.some((p) => p.id === session.persona)) throw new HttpError('FORBIDDEN', 'Choose a persona first.');
     }
-    if ((name === 'startCatchup' || name === 'startScan') && !runs.admit(request.ip)) {
+    if (spec.rateLimited && !ATTEMPT_ROUTES.has(name) && !runs.admit(request.ip)) {
       throw new HttpError('RATE_LIMITED', 'Too many runs. Try again in a minute.');
     }
   });
@@ -114,13 +117,17 @@ export function createApp(deps: AppDeps): FastifyInstance {
         url: spec.path,
         config: { name },
         handler: async (request, reply) => {
+          const session = readSession(request);
+          if (spec.guard !== 'public' && session?.epoch !== queries.getSettings().epoch && !STALE_OK.has(name)) {
+            throw new HttpError('RESET', 'This session was reset by the facilitator.');
+          }
           const ctx: RouteContext = {
             request,
             reply,
             params: spec.params ? spec.params.parse(request.params) : request.params,
             query: spec.query ? spec.query.parse(request.query) : request.query,
             body: spec.body ? spec.body.parse(request.body ?? {}) : request.body,
-            session: readSession(request),
+            session,
           };
           const result = await handler(ctx);
           reply.code(spec.response.status);
@@ -138,6 +145,8 @@ export function createApp(deps: AppDeps): FastifyInstance {
   registerSessionRoutes(registrar);
   registerAdminRoutes(registrar);
   registerRunRoutes(registrar);
+  registerEvidenceRoutes(registrar);
+  registerItemRoutes(registrar);
   return app;
 }
 

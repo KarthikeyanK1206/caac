@@ -1,13 +1,14 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Clock } from '#shared/clock.ts';
-import { limitsConfigSchema, rosterConfigSchema, rulesConfigSchema, sourcesConfigSchema, type LimitsConfig } from '#shared/config.ts';
+import { limitsConfigSchema, rosterConfigSchema, rulesConfigSchema, sourcesConfigSchema, type LimitsConfig, type RulesConfig } from '#shared/config.ts';
 import type { Variant } from '#shared/enums.ts';
 import { createAdminCommands, createHumanCommands } from './commands/human-api.ts';
 import { createPipelineCommands } from './commands/pipeline-api.ts';
 import { createSpendCommands } from './commands/spend-api.ts';
 import { createApp, type AppConfig } from './http/app.ts';
-import { createLlmGateway } from './llm/gateway.ts';
+import { createLlmGateway, type LlmLogEvent } from './llm/gateway.ts';
+import { createPrompts, type PromptSet } from './llm/prompts/index.ts';
 import { createFixtureProvider, indexLlmFixtures, type FixtureFile } from './llm/providers/fixture.ts';
 import { LlmProviderError, type LlmProvider } from './llm/providers/provider.ts';
 import { createPipeline } from './pipeline/index.ts';
@@ -18,7 +19,7 @@ import { loadFixtureScenario } from './sources/fixture/load.ts';
 import { createFixtureSources } from './sources/fixture/sources.ts';
 import { createUrlBuilders } from './sources/urls.ts';
 import { openStore } from './store/db.ts';
-import { assertVolumeMarker } from './store/volume.ts';
+import { assertVolumeMarker, databaseOnVolume } from './store/volume.ts';
 
 const root = join(import.meta.dirname, '..');
 const fixtures = join(root, 'fixtures');
@@ -44,10 +45,13 @@ interface ApplicationOptions {
   databaseFile: string;
   clock?: Clock;
   limits?: (defaults: LimitsConfig) => LimitsConfig;
+  rules?: (defaults: RulesConfig) => RulesConfig;
+  prompts?: (defaults: PromptSet) => PromptSet;
   latency?: boolean;
   variant?: Variant;
   studyPersonaId?: string | null;
   provider?: (provider: LlmProvider) => LlmProvider;
+  llmLog?: (event: LlmLogEvent) => void;
   http: Pick<AppConfig, 'accessCode' | 'adminCode' | 'cookieSecret' | 'trustedProxies' | 'staticDir'>;
   logStream?: { write(line: string): void };
 }
@@ -60,7 +64,8 @@ export function createApplication(options: ApplicationOptions) {
   const roster = rosterConfigSchema.parse(readJson(join(root, 'config/roster.json')));
   const sourceConfig = sourcesConfigSchema.parse(readJson(join(root, 'config/sources.json')));
   const source = sourceConfig.fixture;
-  const rules = rulesConfigSchema.parse(readJson(join(root, 'config/rules.json')));
+  const defaultRules = rulesConfigSchema.parse(readJson(join(root, 'config/rules.json')));
+  const rules = options.rules ? options.rules(defaultRules) : defaultRules;
   const cache = createRawCache({ clock, ttlMinutes: limits.evidence.ttlMinutes });
   const llmFixtures = indexLlmFixtures(loadLlmFixtures());
   const baseline = readJson(join(fixtures, 'baselines/fixture.json'));
@@ -97,7 +102,7 @@ export function createApplication(options: ApplicationOptions) {
       store.db.prepare("SELECT value FROM app_setting WHERE key = 'reset_at'").pluck().get() as string | undefined
     ) ?? clock.now();
     const latencyMs = options.latency === false ? { github: 0, slack: 0, llm: 0 } : limits.fixture.latencyMs;
-    const fixture = createFixtureSources({ scenario, sources: source, clock, resetAt: resetAt(), historyPageSize: limits.slack.historyPageSize, latencyMs: { ...latencyMs, llm: 0 } });
+    const fixture = createFixtureSources({ scenario, sources: source, clock, resetAt: resetAt(), historyPageSize: limits.slack.historyPageSize, concurrency: limits.concurrency, latencyMs: { ...latencyMs, llm: 0 } });
     const fixtureProvider = createFixtureProvider({
       fixtures: llmFixtures, variant: () => queries.getSettings().variant, latencyMs: latencyMs.llm,
       onCall: ({ task, signal }) => {
@@ -111,6 +116,8 @@ export function createApplication(options: ApplicationOptions) {
     const llm = createLlmGateway({
       provider: options.provider ? options.provider(fixtureProvider) : fixtureProvider,
       spend: createSpendCommands(store, clock), model: limits.llm.model.fixture, limits, rules,
+      ...(options.llmLog ? { log: options.llmLog } : {}),
+      ...(options.prompts ? { prompts: options.prompts(createPrompts(rules.llmOutput)) } : {}),
     });
     const pipeline = createPipeline({
       clock, cache, queries, llm, limits, roster, rules, sources: source,
@@ -123,7 +130,7 @@ export function createApplication(options: ApplicationOptions) {
       fixture.reset(resetAt());
     };
     const app = createApp({
-      clock, queries, admin, pipeline, config: { ...options.http, roster, limits },
+      clock, queries, admin, human, pipeline, config: { ...options.http, roster, limits },
       dbHealthy: () => store.db.prepare('SELECT 1').pluck().get() === 1,
       ...(options.logStream ? { logStream: options.logStream } : {}),
     });
@@ -149,11 +156,17 @@ async function main() {
   const dataDir = process.env.DATA_DIR ?? (production ? '/data' : root);
   if (production) assertVolumeMarker(dataDir);
   if (process.env.MODE && process.env.MODE !== 'fixture') throw new Error('The server currently supports MODE=fixture.');
+  const accessCode = required('ACCESS_CODE');
+  const adminCode = required('ADMIN_CODE');
+  const cookieSecret = required('SESSION_SECRET');
+  if (production && (Buffer.byteLength(cookieSecret, 'utf8') < 32 || new Set([accessCode, adminCode, cookieSecret]).size !== 3)) {
+    throw new Error('Production requires distinct access, facilitator and signing secrets, with a signing secret of at least 32 bytes.');
+  }
   const trustedProxies = process.env.TRUSTED_PROXIES?.split(',').map((item) => item.trim()).filter(Boolean);
   const runtime = createApplication({
-    databaseFile: process.env.DATABASE_FILE ?? (production ? join(dataDir, 'caac.sqlite') : ':memory:'),
+    databaseFile: production ? databaseOnVolume(dataDir, process.env.DATABASE_FILE) : process.env.DATABASE_FILE ?? ':memory:',
     http: {
-      accessCode: required('ACCESS_CODE'), adminCode: required('ADMIN_CODE'), cookieSecret: required('SESSION_SECRET'),
+      accessCode, adminCode, cookieSecret,
       staticDir: join(root, 'dist/client'),
       ...(trustedProxies?.length ? { trustedProxies } : {}),
     },

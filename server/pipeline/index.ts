@@ -1,11 +1,17 @@
-import { limitedCardIdFor } from '../queries/cards.ts';
+import { applyDroppedExplanation, cardIdFor, limitedCardIdFor } from '../queries/cards.ts';
 import { changedIdentifiers } from '../rules/contractDiff.ts';
+import type { PrefilterPr } from '../rules/prefilter.ts';
 import { prStateLabelRef } from '../rules/prLabels.ts';
 import { classifySourceError } from '../sources/errors.ts';
+import { pullKey, threadKey } from '../sources/cache.ts';
 import { isoToSlackTs, slackTsToIso } from '../sources/slackTime.ts';
-import type { PipelineDeps } from './context.ts';
+import type { PartialReason } from '#shared/enums.ts';
+import { label } from '#shared/vocabulary.ts';
+import { partialNotice } from '../queries/runNotices.ts';
+import { scopedSources, type PipelineDeps } from './context.ts';
 import { observeThread } from '../sources/subjects.ts';
 import { createDiscovery, hasRepliesAfterWindow, repliesInWindow } from './discovery.ts';
+import { createEvidence } from './evidence.ts';
 import { extractDiscussions, judgeDiscussions, readDiscussions } from './discussions.ts';
 import { draftImpact, loadComponent, loadPull, matchImpact, type AnalyzedComponent, type AnalyzedPull } from './impact.ts';
 import { createRunRegistry, type ActiveRun } from './runs.ts';
@@ -17,10 +23,13 @@ export function createPipeline(deps: PipelineDeps) {
   const discovery = createDiscovery(deps);
   const githubConfig = deps.sources.github;
   const identities = deps.roster.identities.fixture;
+  const slackChannelCount = deps.sources.slack.channels.filter(({ whitelisted }) => whitelisted).length;
 
   async function tasks(personaId: string) {
     const identity = identities[personaId];
-    const assigned = identity ? await deps.github.listIssuesAssignedTo(identity.githubLogin) : [];
+    if (!identity) return [];
+    const { github } = scopedSources(deps, { window: null, trackedPrs: [], knownThreads: [], assigneeLogins: [identity.githubLogin] });
+    const assigned = await github.listIssuesAssignedTo(identity.githubLogin);
     return assigned.filter((issue) => issue.state === 'open').sort((a, b) => a.number - b.number);
   }
 
@@ -34,52 +43,92 @@ export function createPipeline(deps: PipelineDeps) {
     }
     run.stage('reading_sources');
     const { since, until } = run.snapshot.window;
+    const tracked = deps.queries.getTrackedPrs(components.map(({ id }) => id));
+    const known = deps.queries.getKnownRelevantPrs(taskId, deps.limits.links.knownRelevantPrCap);
+    const knownThreads = deps.queries.getKnownDecisionThreads();
+    const ports = scopedSources(deps, { window: { since, upperBound: until }, trackedPrs: tracked, knownThreads });
+    const scoped = { ...deps, ...ports };
     const sources = components.length === 0 ? null : await Promise.all([
       (async () => {
         try {
-          return (await deps.github.listPullsUpdatedSince(since)).filter((pr) => pr.updatedAt <= until).map((pr) => pr.number);
+          return (await scoped.github.listPullsUpdatedSince(since)).map((pr) => pr.number);
         } catch (error) {
           if (classifySourceError(error) === null) throw error;
           run.reasons.add('github_unreachable');
           return [];
         }
       })(),
-      discovery.forRun(run),
+      discovery.forRun(run, scoped.slack),
     ]);
     const numbers = sources?.[0] ?? [];
-    run.stage('reading_pr_diffs');
-    const pulls: AnalyzedPull[] = [];
-    for (const number of numbers) {
-      const pull = await loadPull(deps, run, number);
-      if (pull) pulls.push(pull);
+    if (sources && run.reasons.has('github_unreachable') && slackChannelCount > 0 && sources[1].unreadable.length === slackChannelCount) {
+      throw new Error('Catch-up source discovery failed.');
     }
-    run.stage('matching_component');
     const componentFiles: AnalyzedComponent[] = [];
-    if (pulls.length > 0) {
+    if (numbers.length > 0 || tracked.length > 0) {
       for (const component of components) {
-        const loaded = await loadComponent(deps, run, component);
+        const loaded = await loadComponent(scoped, run, component);
         if (loaded) componentFiles.push(loaded);
       }
     }
-    const matches = pulls.flatMap((pull) => componentFiles.flatMap((component) => matchImpact(pull, component) ?? []));
+    const trackedRechecks = deps.queries.getAssessmentsToRecheck(new Map(componentFiles.map(({ component, inputSignature }) => [component.id, inputSignature])));
+    const windowPrs = new Set(numbers);
+    run.stage('reading_pr_diffs');
+    const pulls: AnalyzedPull[] = [];
+    for (const number of new Set([...numbers, ...trackedRechecks.keys()])) {
+      const pull = await loadPull(scoped, run, number);
+      if (pull) pulls.push(pull);
+    }
+    run.stage('matching_component');
+    const matches = pulls.flatMap((pull) => componentFiles.flatMap((component) => {
+      if (!windowPrs.has(pull.pull.number) && !trackedRechecks.get(pull.pull.number)?.has(component.component.id)) return [];
+      return matchImpact(pull, component) ?? [];
+    }));
     matches.sort((a, b) => rank[a.relevance.label] - rank[b.relevance.label]);
     const candidates = [...new Set(matches.map((match) => match.pull))];
+    const candidateNumbers = new Set(candidates.map(({ pull }) => pull.number));
+    const knownPrs = known.filter((number) => !candidateNumbers.has(number));
     // Resolve allowlisted PR thread references before cards are projected for availability.
-    const threads = sources ? await readDiscussions(deps, run, sources[1], candidates.flatMap((candidate) => candidate.referencedThreads)) : [];
+    const threads = sources ? await readDiscussions(scoped, run, sources[1], knownThreads, candidates.flatMap((candidate) => candidate.referencedThreads)) : [];
     run.stage('drafting_impact');
     for (const match of matches) await draftImpact(deps, run, match);
     run.stage('checking_decisions');
+    const knownIdentifiers = deps.queries.getKnownPrIdentifiers(taskId, knownPrs);
+    const prefilterPrs: PrefilterPr[] = candidates.map((candidate) => ({
+      ...candidate.pull, referencedThreads: candidate.referencedThreads, changedIdentifiers: changedIdentifiers(candidate.diff),
+    }));
+    if (threads.length > 0) for (const number of knownPrs) {
+      run.check();
+      const observation = deps.queries.getCurrentObservation({ kind: 'pr', id: String(number) });
+      const cached = deps.cache.pulls.get(pullKey(number))?.pull;
+      prefilterPrs.push({
+        number, title: cached?.title ?? '', body: cached?.body ?? '',
+        referencedThreads: observation?.referencedThreads ?? [], changedIdentifiers: knownIdentifiers.get(number) ?? [],
+      });
+    }
     const extracted = await extractDiscussions(deps, run, threads, {
       endpoints: components.flatMap((component) => component.endpoints),
       componentNames: components.map((component) => component.name),
-      prs: candidates.map((candidate) => ({ ...candidate.pull, referencedThreads: candidate.referencedThreads, changedIdentifiers: changedIdentifiers(candidate.diff) })),
+      prs: prefilterPrs,
     });
     await judgeDiscussions(deps, run, candidates, extracted);
+    const observedDecisions = new Set(deps.queries.getCurrentDecisionVersions()
+      .filter(({ channelId, rootTs }) => extracted.observed.has(threadKey(channelId, rootTs))).map(({ id }) => id));
+    const pending = deps.queries.getPairsToJudge(knownPrs, Number.MAX_SAFE_INTEGER)
+      .filter(({ decisionVersionId }) => observedDecisions.has(decisionVersionId));
+    const cap = deps.limits.links.judgingCapPerRun;
+    const selected = pending.slice(0, cap);
+    for (const number of new Set(selected.map(({ prNumber }) => prNumber))) {
+      const pull = await loadPull(scoped, run, number);
+      if (pull) await judgeDiscussions(deps, run, [pull], extracted, new Set(selected.filter((pair) => pair.prNumber === number).map((pair) => pair.decisionVersionId)));
+    }
     run.check();
-    run.snapshot.cards = [...deps.queries.getCards(run.personaId, taskId, run.cardIds, deps.clock.now())];
+    run.snapshot.cards = deps.queries.getCards(run.personaId, taskId, run.cardIds, deps.clock.now())
+      .map((card) => applyDroppedExplanation(card, run.droppedExplanations));
   }
 
   return {
+    evidence: createEvidence(deps),
     tasks,
     async taskList(personaId: string) {
       const assigned = await tasks(personaId);
@@ -99,8 +148,35 @@ export function createPipeline(deps: PipelineDeps) {
       };
     },
     startCatchup: (personaId: string, taskId: number, since?: string) => registry.start(personaId, taskId, 'catchup', since, (run) => catchup(run, taskId)),
+    retryAssessment(personaId: string, input: { prNumber: number; componentId: string; taskId: number; runId: string }) {
+      const { prNumber, componentId, taskId, runId } = input;
+      const saved = deps.queries.getCatchupView(personaId, taskId, deps.clock.now());
+      const cardId = cardIdFor(prNumber, componentId);
+      const component = deps.queries.getTaskContext(taskId).components.find(({ id }) => id === componentId);
+      if (saved.runId !== runId || !saved.window || !saved.cards.some((card) => card.cardId === cardId) || !component) {
+        return { ok: false, code: 'NOT_FOUND', message: 'Assessment not found in this catch-up.' } as const;
+      }
+      return registry.start(personaId, taskId, 'explain', undefined, async (run) => {
+        const scoped = { ...deps, ...scopedSources(deps, { window: null, trackedPrs: [prNumber], knownThreads: [] }) };
+        const pull = await loadPull(scoped, run, prNumber);
+        if (!pull) return;
+        run.stage('matching_component');
+        const files = await loadComponent(scoped, run, component);
+        const match = files && matchImpact(pull, files);
+        if (!match) return;
+        run.stage('drafting_impact');
+        await draftImpact(deps, run, match);
+        const [assessmentId] = run.assessmentIds;
+        if (assessmentId !== undefined && !run.droppedExplanations.has(assessmentId)) run.explainPin = { catchupRunId: runId, cardId, assessmentId };
+      }, undefined, saved.window);
+    },
     startScan: (personaId: string, since?: string) => registry.start(personaId, null, 'scan', since, async (run) => {
-      const threads = await readDiscussions(deps, run, await discovery.forRun(run));
+      const window = run.snapshot.window;
+      const knownThreads = deps.queries.getKnownDecisionThreads();
+      const scoped = { ...deps, ...scopedSources(deps, { window: { since: window.since, upperBound: window.until }, trackedPrs: [], knownThreads }) };
+      const found = await discovery.forRun(run, scoped.slack);
+      const threads = await readDiscussions(scoped, run, found, knownThreads);
+      if (slackChannelCount > 0 && found.unreadable.length === slackChannelCount) throw new Error('Discussion discovery failed.');
       run.stage('extracting_decisions');
       const result = await extractDiscussions(deps, run, threads);
       run.snapshot.scan = { threadsRead: threads.length, decisionsFound: result.found };
@@ -113,11 +189,23 @@ export function createPipeline(deps: PipelineDeps) {
     close: registry.close,
     async updates(since: string, until = deps.clock.now()) {
       const epoch = deps.queries.getSettings().epoch;
-      const [listed, discussion] = await Promise.all([deps.github.listPullsUpdatedSince(since), discovery.read(since, until)]);
+      const ports = scopedSources(deps, { window: { since, upperBound: until }, trackedPrs: [], knownThreads: [] });
+      const reasons = new Set<PartialReason>();
+      const githubFailure = (error: unknown) => {
+        if (classifySourceError(error) === null) throw error;
+        reasons.add('github_unreachable');
+      };
+      const [listed, discussion] = await Promise.all([
+        ports.github.listPullsUpdatedSince(since).catch((error: unknown) => { githubFailure(error); return []; }),
+        discovery.read(since, until, ports.slack),
+      ]);
+      if (discussion.capped) reasons.add('slack_history_too_long');
+      if (discussion.unreadable.length) reasons.add('slack_unreachable');
       const prs = [];
       for (const summary of listed) {
         if (summary.updatedAt > until) continue;
-        const pr = await deps.github.getPull(summary.number);
+        const pr = await ports.github.getPull(summary.number).catch((error: unknown) => { githubFailure(error); return null; });
+        if (!pr || pr.updatedAt > until) continue;
         const author = deps.roster.personas.find((persona) => identities[persona.id]?.githubLogin === pr.authorLogin);
         prs.push({
           number: pr.number, title: pr.title, url: deps.urls.pullRequest(pr.number), state: pr.state,
@@ -126,12 +214,15 @@ export function createPipeline(deps: PipelineDeps) {
         });
       }
       const threads = [];
-      const upper = isoToSlackTs(until);
+      const replyWindow = { since: isoToSlackTs(since), before: isoToSlackTs(until) };
       for (const thread of discussion.threads) {
         let { latestReply, replyCount } = thread;
-        if (hasRepliesAfterWindow(thread, until)) {
-          const read = await observeThread(deps.slack, thread.channelId, thread.rootTs, { maxPages: deps.limits.slack.pageCapPerRun, before: upper });
-          if (read.kind !== 'observed') continue;
+        if (!thread.createdInWindow || hasRepliesAfterWindow(thread, until)) {
+          const read = await observeThread(ports.slack, thread.channelId, thread.rootTs, { maxPages: deps.limits.slack.pageCapPerRun, replyWindow });
+          if (read.kind !== 'observed') {
+            if (read.kind === 'failed') reasons.add('slack_unreachable');
+            continue;
+          }
           if (!thread.createdInWindow && repliesInWindow(read.messages, since, until).length === 0) continue;
           const replies = read.messages.slice(1);
           latestReply = replies.at(-1)?.ts ?? null;
@@ -144,7 +235,12 @@ export function createPipeline(deps: PipelineDeps) {
           startedAt: slackTsToIso(thread.rootTs), latestReplyAt: latestReply ? slackTsToIso(latestReply) : null, replyCount,
         });
       }
-      return { window: { since, until }, prs, epoch, threads };
+      const problemReasons = [...reasons];
+      const notice = partialNotice(problemReasons, null);
+      const problems = notice.kind === 'partial' ? problemReasons.map((reason, i) => ({
+        reason, label: reason === 'slack_history_too_long' ? label('updates.slack_history_capped') : notice.lines[i]!,
+      })) : [];
+      return { window: { since, until }, prs, epoch, threads, ...(problems.length ? { problems } : {}) };
     },
   };
 }

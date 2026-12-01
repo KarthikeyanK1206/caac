@@ -7,6 +7,7 @@ const partialLabels = {
   github_unreachable: 'partial.github_unreachable',
   slack_history_too_long: 'partial.slack_history_too_long',
   newer_results_arrived: 'partial.newer_results',
+  decision_analysis_incomplete: 'partial.decision_analysis_incomplete',
 } as const;
 
 export function partialNotice(reasons: readonly PartialReason[], nextCatchupFrom: string | null): RunNotice {

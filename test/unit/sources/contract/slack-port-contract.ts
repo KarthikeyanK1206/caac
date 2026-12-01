@@ -75,7 +75,7 @@ export function describeSlackPortContract(name: string, make: () => SlackContrac
       const s = await make();
       const full = await readAll(s.port, (cursor) => s.port.readThread(s.channel.id, s.thread.rootTs, cursor));
       const upper = full[1]!.ts;
-      const window = await readAll(s.port, (cursor) => s.port.readThread(s.channel.id, s.thread.rootTs, cursor, upper));
+      const window = await readAll(s.port, (cursor) => s.port.readThread(s.channel.id, s.thread.rootTs, cursor, { since: s.thread.rootTs, before: upper }));
       expect(window.map((m) => m.ts)).toEqual([s.thread.rootTs]);
     });
 

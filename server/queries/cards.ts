@@ -12,3 +12,9 @@ export function parseCardId(cardId: string): ParsedCardId | null {
   const limited = /^limited:([1-9][0-9]*)$/.exec(cardId);
   return limited ? { kind: 'limited', taskId: Number(limited[1]) } : null;
 }
+import type { Card } from '#shared/dto/cards.ts';
+
+export function applyDroppedExplanation(card: Card, dropped: ReadonlySet<number>): Card {
+  if (card.kind !== 'impact' || !dropped.has(card.impact.assessmentId)) return card;
+  return { ...card, impact: { ...card.impact, explanation: { state: 'dropped', text: null } } };
+}

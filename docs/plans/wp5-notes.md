@@ -12,4 +12,11 @@ The Tier A golden suite covers S-1 through S-4, the 5a and 5b variants, the firs
 
 A local Fastify injection run with the configured fixture delays showed the first stage after 125 ms and completed the profile scenario with two cards after 9.1 s. The SPA build passed. The production entry point refused to boot without the volume marker.
 
-Later WP5 tiers cover continuation and known-thread rotation, tracked PR rechecks, the remaining compare-and-swap exercises, evidence fetching and retry, the remaining API routes, and browser integration.
+## WP5 fixture integration
+
+- Keep the Slack reply window distinct from a full-thread fetch in the cache. A bounded read retains its root and its in-window replies, and it cannot replace a newer complete observation.
+- Store an assessment input signature and a PR observation's head revision in additive migrations. Older rows can be read and the next run recomputes a missing signature. A PR patch read is checked against the metadata revision before publication.
+- Publish rule facts progressively. Explanations and reviews bind to the observation and assessment the user saw. A newer write can reject publication, and the saved card explains when an explanation was dropped.
+- Evidence refresh uses the item's authorized subjects and returns the current item and action bindings. Retry uses sources only. The browser keeps focus on a stale-save notice and waits for refreshed bindings before allowing a new save.
+
+The rest of Tier 5.B and Tiers 5.C–5.G use the existing fixture ports, single writer and SQLite store. See the [Increment 1 acceptance record](../experiments/increment-1-acceptance.md) for local results and open live checks.

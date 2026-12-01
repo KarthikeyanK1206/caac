@@ -8,7 +8,7 @@ import { messageDigests } from './digests.ts';
 import { extractReferencedThreads, readWholeThread, type ReferencedThread } from './discovery.ts';
 import { classifySourceError } from './errors.ts';
 import { componentFiles, componentFingerprint, prFingerprint, threadFingerprint, type ComponentFile } from './fingerprints.ts';
-import type { FileAtRef, GitHubPort, PullDetail, PullFile, SlackMessage, SlackPort } from './ports.ts';
+import type { FileAtRef, GitHubPort, PullDetail, PullFile, SlackMessage, SlackPort, SlackReplyWindow } from './ports.ts';
 
 export type ThreadObservation =
   | {
@@ -33,10 +33,10 @@ export async function observeThread(
   slack: SlackPort,
   channelId: string,
   rootTs: string,
-  options: { readonly maxPages: number; readonly before?: string },
+  options: { readonly maxPages: number; readonly replyWindow?: SlackReplyWindow },
 ): Promise<ThreadObservation> {
   try {
-    const messages = await readWholeThread(slack, channelId, rootTs, options.maxPages, options.before);
+    const messages = await readWholeThread(slack, channelId, rootTs, options.maxPages, options.replyWindow);
     return { kind: 'observed', fingerprint: threadFingerprint(messages), messageDigests: messageDigests(messages), messages };
   } catch (error) {
     return failure(error, true);
@@ -48,6 +48,7 @@ export type PullObservation =
       readonly kind: 'observed';
       readonly fingerprint: string;
       readonly prState: PrState;
+      readonly prHeadSha: string;
       readonly baseRef: string;
       /** Every thread the title and body link to, allowlisted or not (X-5). IDs only. */
       readonly referencedThreads: readonly ReferencedThread[];
@@ -60,10 +61,15 @@ export async function observePull(github: GitHubPort, number: number, options: {
   try {
     const pull = await github.getPull(number);
     const files = await github.listPullFiles(number);
+    const latest = await github.getPull(number);
+    if (latest.updatedAt !== pull.updatedAt || prFingerprint(latest, []) !== prFingerprint(pull, [])) {
+      return { kind: 'failed', code: 'pr_changed_during_read' };
+    }
     return {
       kind: 'observed',
       fingerprint: prFingerprint(pull, files),
       prState: pull.state,
+      prHeadSha: pull.headSha,
       baseRef: pull.baseRef,
       referencedThreads: extractReferencedThreads([pull.title, pull.body], options.workspaceDomain),
       pull,

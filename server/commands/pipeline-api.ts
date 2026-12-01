@@ -72,6 +72,7 @@ export type ObservationOutcome =
       readonly expectedObservationNo: number | null;
       readonly messageDigests?: Readonly<Record<string, string>>;
       readonly prState?: PrState;
+      readonly prHeadSha?: string;
       readonly baseRef?: string;
       readonly referencedThreads?: ReadonlyArray<{ readonly channelId: string; readonly rootTs: string }>;
     }
@@ -86,6 +87,7 @@ export interface InstallObservationInput {
   readonly subject: SubjectRef;
   readonly epoch: number;
   readonly outcome: ObservationOutcome;
+  readonly expected?: { readonly observationNo: number; readonly lastCheckedAt: string | null; readonly lastFailedAt: string | null; readonly deletedAt: string | null } | null;
 }
 
 export interface InstallObservationResult {
@@ -107,6 +109,7 @@ export interface AssessmentSuggestion {
   readonly prNumber: number;
   readonly componentId: string;
   readonly factKey: string;
+  readonly inputSignature?: string;
   readonly prHeadSha: string;
   readonly mappingVersion: number;
   readonly status: 'ready' | 'failed';
@@ -155,7 +158,7 @@ export interface LinkJudgment {
         readonly signals: readonly PairLinkSignal[];
         readonly rationale: string;
         /** CCR-3: judge_link's agreement, and E with S = unrelated ("signals disagree", V12). */
-        readonly agreement: JudgeAgreement;
+        readonly agreement: JudgeAgreement | null;
         readonly signalsDisagree: boolean;
       }
     | { readonly kind: 'no_suggestion'; readonly agreement: JudgeAgreement };
@@ -196,7 +199,7 @@ export interface FinishRunInput {
   readonly cursor: Omit<CursorInput, 'status'>;
   readonly coverage: { readonly slackThreadsSince: string | null; readonly knownThreads: { readonly refreshed: number; readonly total: number } | null };
   /** The newest catch-up's ordered card IDs and pinned assessments (R2-8); null for scan/explain. */
-  readonly view: { readonly cardIds: readonly string[]; readonly pinnedAssessmentIds: readonly number[] } | null;
+  readonly view: { readonly cardIds: readonly string[]; readonly pinnedAssessmentIds: readonly number[]; readonly droppedExplanations?: readonly number[] } | null;
   /** An explain run updates only its card's pinned assessment, and only if last_run_id still equals the catch-up it came from (OV-8, K-13). */
   readonly explainPin: { readonly catchupRunId: string; readonly cardId: string; readonly assessmentId: number } | null;
   /** CCR-2: each reason once, saved with the view for the Partial banner (DR3-3). Empty unless Partial. */
@@ -278,6 +281,15 @@ function installObservation(tx: Tx, input: InstallObservationInput): InstallObse
   const { subject, outcome } = input;
   const current = tx.read.getCurrentObservation(subject.kind, subject.id);
   const recorded = (): InstallObservationResult => ({ status: 'recorded', observationId: current?.id ?? null, observationNo: current?.observationNo ?? null });
+  const refused = (): InstallObservationResult => ({ ...recorded(), status: 'refused' });
+  if (input.expected !== undefined) {
+    const { expected } = input;
+    const availabilityMoved = (current?.deletedAt ?? null) !== (expected?.deletedAt ?? null)
+      || (current?.lastFailedAt ?? null) !== (expected?.lastFailedAt ?? null);
+    if (outcome.kind === 'observed' && (current?.observationNo ?? null) === (expected?.observationNo ?? null) && availabilityMoved) return refused();
+    if (outcome.kind !== 'observed' && ((current?.observationNo ?? null) !== (expected?.observationNo ?? null)
+      || (current?.lastCheckedAt ?? null) !== (expected?.lastCheckedAt ?? null) || availabilityMoved)) return refused();
+  }
   const touch = (fields: { last_checked_at?: string; last_failed_at?: string; deleted_at?: string | null }, action: string) => {
     tx.write.updateObservation(current!.id, fields);
     tx.audit('source_observation', String(current!.id), action, null, fields);
@@ -288,7 +300,7 @@ function installObservation(tx: Tx, input: InstallObservationInput): InstallObse
       const isThread = subject.kind === 'slack_thread';
       const isPr = subject.kind === 'pr';
       if (!isThread && outcome.messageDigests !== undefined) fail('VALIDATION', 'Message digests are for Slack threads only.');
-      if (!isPr && (outcome.prState !== undefined || outcome.baseRef !== undefined || outcome.referencedThreads !== undefined)) {
+      if (!isPr && (outcome.prState !== undefined || outcome.prHeadSha !== undefined || outcome.baseRef !== undefined || outcome.referencedThreads !== undefined)) {
         fail('VALIDATION', 'PR state, base branch and referenced threads are for PRs only.');
       }
       // An identical fingerprint reuses the current observation and records the check (V1-A, OV4-3).
@@ -298,7 +310,7 @@ function installObservation(tx: Tx, input: InstallObservationInput): InstallObse
       }
       // Otherwise only if the observation current when the fetch began is still current (OV4-11).
       if ((current?.observationNo ?? null) !== outcome.expectedObservationNo) {
-        return { status: 'refused', observationId: current?.id ?? null, observationNo: current?.observationNo ?? null };
+        return refused();
       }
       const observationNo = (current?.observationNo ?? 0) + 1;
       const id = tx.write.insertObservation({
@@ -308,6 +320,7 @@ function installObservation(tx: Tx, input: InstallObservationInput): InstallObse
         fingerprint: outcome.fingerprint,
         messageDigests: isThread ? (outcome.messageDigests ?? {}) : null,
         prState: isPr ? (outcome.prState ?? null) : null,
+        prHeadSha: isPr ? (outcome.prHeadSha ?? null) : null,
         baseRef: isPr ? (outcome.baseRef ?? null) : null,
         referencedThreads: isPr ? (outcome.referencedThreads ?? []) : null,
         observedAt: tx.now,
@@ -408,6 +421,7 @@ function publishAssessment(tx: Tx, personaId: string, s: AssessmentSuggestion): 
   // Facts (identical under one fact key, but refreshed so refs carry the newest head).
   const facts = {
     pr_head_sha: s.prHeadSha,
+    ...(s.inputSignature === undefined ? {} : { input_signature: s.inputSignature }),
     mapping_version: s.mappingVersion,
     relevance_json: JSON.stringify(s.relevance),
     changed_elements_json: JSON.stringify(s.changedElements),
@@ -429,7 +443,7 @@ function publishAssessment(tx: Tx, personaId: string, s: AssessmentSuggestion): 
     // regenerates it, OV4-9); a failed regeneration never replaces a ready one. A failed or outdated
     // assessment is regenerated in place (OV5-13).
     const keep = existing.status === 'ready' && (s.status === 'failed' || s.explanation === null);
-    write.updateAssessment(id, keep ? facts : { ...facts, ...generated });
+    write.updateAssessment(id, keep ? { ...facts, input_signature: s.status === 'failed' ? existing.inputSignature : s.inputSignature ?? existing.inputSignature } : { ...facts, ...generated });
     tx.audit('assessment', String(id), keep ? 'refreshed' : 'regenerated', { status: existing.status }, { status: keep ? existing.status : s.status });
   }
   // A new fact key outdates the pair's earlier ready assessments (SM-3 fact_key_changed).
@@ -506,17 +520,20 @@ function publishJudgment(tx: Tx, j: LinkJudgment): void {
   const decision = read.getDecisionByThread(j.channelId, j.rootTs) ?? fail('VALIDATION', `No decision for thread ${j.channelId}:${j.rootTs}.`);
   const versionId = decision.currentVersionId!;
   const scored = j.outcome.kind === 'scored' ? j.outcome : null;
+  const ruleOnly = scored?.agreement === null;
   const unrelated = j.outcome.kind === 'no_suggestion' && j.outcome.agreement === 'unrelated';
   const judged = { observed_head_sha: j.prHeadSha, judged_at: tx.now };
   const score = scored
     ? { confidence: scored.confidence, signals_json: JSON.stringify(scored.signals), rationale: scored.rationale, signals_disagree: scored.signalsDisagree ? 1 : 0 }
     : { signals_disagree: 0 };
   const link = read.getLinkByPair(decision.id, j.prNumber);
+  if (ruleOnly && link) return;
   let id: number;
   let after: string;
   if (!link) {
     after = scored ? 'suggested' : 'not_suggested';
-    id = write.insertLink({ decision_id: decision.id, pr_number: j.prNumber, state: after, origin: 'ai', decision_version_id: versionId, ...score, ...judged });
+    id = write.insertLink({ decision_id: decision.id, pr_number: j.prNumber, state: after, origin: 'ai', decision_version_id: versionId, ...score,
+      ...(ruleOnly ? { observed_head_sha: j.prHeadSha } : judged) });
   } else if (link.state === 'suggested' || link.state === 'not_suggested') {
     // Scored → Suggested (K3). Only an explicit "unrelated" hides a Suggested link (UD-29); any other
     // no-suggestion outcome leaves it Suggested, judged on this version.
@@ -574,6 +591,7 @@ function finishRun(tx: Tx, input: FinishRunInput): FinishRunResult {
         status: input.status,
         cardIds: input.view.cardIds,
         pinnedAssessmentIds: input.view.pinnedAssessmentIds,
+        ...(input.view.droppedExplanations?.length ? { droppedExplanations: input.view.droppedExplanations } : {}),
         window: { since: run.since, until: run.upperBound, kind: run.windowKind },
         coverage: input.coverage,
         updatedAt: tx.now,
@@ -594,7 +612,7 @@ function finishRun(tx: Tx, input: FinishRunInput): FinishRunResult {
     if (state && view && state.lastRunId === pin.catchupRunId && index >= 0) {
       const pinned = [...view.pinnedAssessmentIds];
       pinned[index] = pin.assessmentId;
-      write.saveView(run.personaId, run.taskId, pin.catchupRunId, { ...view, pinnedAssessmentIds: pinned });
+      write.saveView(run.personaId, run.taskId, pin.catchupRunId, { ...view, pinnedAssessmentIds: pinned, droppedExplanations: (view.droppedExplanations ?? []).filter((id) => id !== view.pinnedAssessmentIds[index]) });
       tx.audit('catchup_state', stateId, 'explain_pin', { cardId: pin.cardId }, { cardId: pin.cardId, assessmentId: pin.assessmentId });
       viewSaved = true;
     }

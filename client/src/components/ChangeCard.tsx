@@ -52,7 +52,7 @@ function savedLabel(card: ImpactCard): LabelRef | null {
 
 export function ChangeCard({ card, onReplace, expanded, onToggle, runId = null, labels }: ChangeCardProps) {
   const { api, pollMs } = useApp();
-  const recheck = useRecheck(card.evidenceState, impactRefs(card));
+  const recheck = useRecheck(card.evidenceState, impactRefs(card), { type: 'impact', id: String(card.review.itemId) }, card.epoch, impactCardSchema, onReplace);
   const save = useItemSave(impactCardSchema, onReplace, 'save.card_not_saved');
   const collapsible = onToggle !== undefined;
   const open = !collapsible || expanded === true;
@@ -238,7 +238,7 @@ function Why({ card }: { card: ImpactCard }) {
       <span className="chips">
         {explanation.state === 'ready' ? <StatusChip label={label('uncertainty.ai_suggestion')} /> : null}
         <StatusChip label={card.impact.classificationChip.label} tone={card.impact.classificationChip.tone} />
-        <StatusChip label={label(card.impact.certainty === 'cited' ? 'certainty.cited' : 'uncertainty.impact_uncertain')} />
+        {card.impact.certainty ? <StatusChip label={label(card.impact.certainty === 'cited' ? 'certainty.cited' : 'uncertainty.impact_uncertain')} /> : null}
       </span>
       {card.impact.uncertainReasons.length > 0 ? (
         <ul className="small">

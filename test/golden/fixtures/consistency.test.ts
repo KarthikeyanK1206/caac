@@ -442,7 +442,10 @@ describe('LLM output drafts (fixtures/llm-drafts; plan §13.1 "LLM outputs")', (
 
   it('replays every base-scenario and variant provider call from the checked-in fixtures', async () => {
     const draftCalls = await reportKeys(createGoldenHarness);
-    const replayCalls = await reportKeys((options) => createGoldenHarness({ ...options, llm: 'fixture' }));
+    const replayCalls = await reportKeys((options) => createGoldenHarness({ ...options, llm: 'fixture' }), (harness) => {
+      const attempts = harness.llm.outcomes().filter((event) => event.event === 'llm.attempt');
+      expect(attempts.map(({ requestKey, outcome }) => [requestKey, outcome])).toEqual(harness.llm.calls().map(({ requestKey }) => [requestKey, 'ok']));
+    });
     expect(replayCalls.map((call) => [call.variant, call.requestKey])).toEqual(draftCalls.map((call) => [call.variant, call.requestKey]));
   });
 });

@@ -24,12 +24,17 @@ export interface LinkRowProps {
   threadRef?: EvidenceRef;
   labels?: Partial<Record<ItemAction, 'queue.undo_last'>>;
   as?: 'li' | 'div';
+  reviewEvidence?: 'checking' | 'unavailable' | 'available';
 }
 
-export function LinkRow({ link, onReplace, threadRef, labels, as = 'li' }: LinkRowProps) {
+export function LinkRow({ link, onReplace, threadRef, labels, as = 'li', reviewEvidence = 'available' }: LinkRowProps) {
   const api = useApi();
   const refs: EvidenceRef[] = [{ kind: 'pr', number: link.pr.number }, ...(threadRef ? [threadRef] : [])];
-  const recheck = useRecheck(link.evidenceState, refs);
+  const recheck = useRecheck(link.evidenceState, refs, { type: 'link', id: String(link.id) }, link.epoch, linkItemSchema, onReplace);
+  const actions = link.allowedActions.map((entry) => {
+    if (reviewEvidence === 'available' || (entry.action !== 'confirm_link' && entry.action !== 'reject_link')) return entry;
+    return { ...entry, enabled: false, reason: reviewEvidence === 'checking' ? 'checking_evidence' as const : 'evidence_unavailable' as const };
+  });
   // onReplace runs after a save and after a refused one; the decision detail then reloads silently, so a
   // refused link shows the new reading (DR4-4).
   const save = useItemSave(linkItemSchema, onReplace, 'link.not_saved');
@@ -80,7 +85,7 @@ export function LinkRow({ link, onReplace, threadRef, labels, as = 'li' }: LinkR
       <div className="stack">
         {save.state.notice ? <Notice lines={[save.state.notice]} focus /> : null}
         <SaveError error={save.state.error} onRetry={save.state.retry} />
-        <ActionBar actions={link.allowedActions} evidenceState={link.evidenceState} recheck={recheck} onAction={onAction} busyAction={save.state.busy} labels={labels} />
+        <ActionBar actions={actions} evidenceState={link.evidenceState} recheck={recheck} onAction={onAction} busyAction={save.state.busy} labels={labels} />
       </div>
     </Tag>
   );

@@ -91,6 +91,10 @@ export interface ReadRepo {
   getCatchupState(personaId: string, taskId: number): CatchupStateRow | null;
   listCatchupStates(personaId: string): CatchupStateRow[];
   getRun(id: string): RunRow | null;
+  latestCatchup(personaId: string, taskId: number, epoch: number): RunRow | null;
+  lastScan(epoch: number): RunRow | null;
+  listRunMetrics(epoch: number): Array<RunRow & { llmCalls: number; costUsd: number }>;
+  listStudyEvents(): Array<{ at: string; sessionId: string; personaId: string; event: string; subjectIds: string }>;
   /** Another catch-up for persona × task began after this run (admission order). */
   newerCatchupExists(run: RunRow): boolean;
 
@@ -176,6 +180,8 @@ export function createReadRepo(db: Db): ReadRepo {
     listLinksForDecision: (decisionId) => many('SELECT * FROM pr_link WHERE decision_id = ? ORDER BY id', toLink, decisionId),
     listLinksForPr: (prNumber) => many('SELECT * FROM pr_link WHERE pr_number = ? ORDER BY id', toLink, prNumber),
     latestHeadSha(prNumber) {
+      const observed = repo.getCurrentObservation('pr', subjectIds.pr(prNumber))?.prHeadSha;
+      if (observed) return observed;
       const row = db
         .prepare(
           `SELECT sha FROM (
@@ -204,6 +210,17 @@ export function createReadRepo(db: Db): ReadRepo {
     getCatchupState: (personaId, taskId) => one('SELECT * FROM catchup_state WHERE persona_id = ? AND task_id = ?', toCatchupState, personaId, taskId),
     listCatchupStates: (personaId) => many('SELECT * FROM catchup_state WHERE persona_id = ? ORDER BY task_id', toCatchupState, personaId),
     getRun: (id) => one('SELECT rowid AS seq, * FROM catchup_run WHERE id = ?', toRun, id),
+    latestCatchup: (personaId, taskId, epoch) => one("SELECT rowid AS seq, * FROM catchup_run WHERE persona_id = ? AND task_id = ? AND epoch = ? AND kind = 'catchup' ORDER BY rowid DESC LIMIT 1", toRun, personaId, taskId, epoch),
+    lastScan: (epoch) => one("SELECT rowid AS seq, * FROM catchup_run WHERE epoch = ? AND kind = 'scan' AND status IN ('ready', 'partial') ORDER BY rowid DESC LIMIT 1", toRun, epoch),
+    listRunMetrics: (epoch) => many(
+      `SELECT r.rowid AS seq, r.*, COUNT(l.id) AS llm_calls,
+        COALESCE(SUM(CASE WHEN l.state = 'settled' THEN l.actual_cost ELSE l.reserved_max_cost END), 0) AS cost_usd
+       FROM catchup_run r LEFT JOIN llm_ledger l ON l.run_id = r.id WHERE r.epoch = ? GROUP BY r.id ORDER BY r.rowid DESC`,
+      (r) => ({ ...toRun(r), llmCalls: Number(r.llm_calls), costUsd: Number(r.cost_usd) }), epoch,
+    ),
+    listStudyEvents: () => many('SELECT at, session_id, persona_id, event, subject_ids_json FROM study_event ORDER BY id', (r) => ({
+      at: String(r.at), sessionId: String(r.session_id), personaId: String(r.persona_id), event: String(r.event), subjectIds: String(r.subject_ids_json),
+    })),
     newerCatchupExists(run) {
       const n = db
         .prepare(

@@ -9,6 +9,7 @@ import { personaIdSchema } from './ids.ts';
 export const sessionPayloadSchema = z.object({
   persona: personaIdSchema.optional(),
   admin: z.boolean().optional(),
+  studySessionId: z.uuid().optional(),
   epoch: z.number().int().nonnegative(),
 });
 export type SessionPayload = z.infer<typeof sessionPayloadSchema>;

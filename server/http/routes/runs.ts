@@ -1,3 +1,5 @@
+import type { z } from 'zod';
+import type { retryAssessmentRequestSchema } from '#shared/dto/runs.ts';
 import { HttpError, unwrap } from '../errors.ts';
 import type { RouteContext, Registrar } from '../types.ts';
 
@@ -37,6 +39,11 @@ export function registerRunRoutes({ define, deps }: Registrar): void {
     const { taskId } = ctx.query as { taskId: number };
     await assigned(ctx, taskId);
     return deps.queries.getCatchupView(persona(ctx), taskId, deps.clock.now());
+  });
+  define('retryAssessment', async (ctx) => {
+    const input = ctx.body as z.infer<typeof retryAssessmentRequestSchema>;
+    await assigned(ctx, input.taskId);
+    return unwrap(pipeline.retryAssessment(persona(ctx), input));
   });
   define('startScan', (ctx) => {
     const { since } = ctx.body as { since?: string };

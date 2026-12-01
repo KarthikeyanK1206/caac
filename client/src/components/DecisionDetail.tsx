@@ -28,7 +28,10 @@ export function DecisionDetailPanel({ id, headingId, labels }: { id: string; hea
   const [failed, setFailed] = useState(false);
 
   const refresh = useCallback(() => {
-    api.call('decision', { params: { id } }).then(setDetail, (error: unknown) => {
+    api.call('decision', { params: { id } }).then((item) => {
+      setFailed(false);
+      setDetail(item);
+    }, (error: unknown) => {
       if (!route(error)) setFailed(true);
     });
   }, [api, id, route]);
@@ -57,7 +60,7 @@ export function DecisionDetailPanel({ id, headingId, labels }: { id: string; hea
 
 function Loaded({ detail, setDetail, headingId, labels }: { detail: Detail; setDetail: (d: Detail) => void; headingId: string; labels?: Partial<Record<ItemAction, 'queue.undo_last'>> }) {
   const { api } = useApp();
-  const recheck = useRecheck(detail.evidenceState, [detail.thread.ref]);
+  const recheck = useRecheck(detail.evidenceState, [detail.thread.ref], { type: 'decision', id: detail.id }, detail.epoch, decisionDetailSchema, setDetail);
   const [choice, setChoice] = useState<HumanStatus | null>(null);
   const [supersededBy, setSupersededBy] = useState(detail.setStatus?.supersededBy ?? '');
   const [invalid, setInvalid] = useState(false);
@@ -131,7 +134,7 @@ function Loaded({ detail, setDetail, headingId, labels }: { detail: Detail; setD
       </div>
 
       <section className="section">
-        {detail.thread.deleted ? <p className="muted">{t('thread.deleted_notice')}</p> : <Messages detail={detail} />}
+        {detail.thread.deleted ? <p className="muted">{t('thread.deleted_notice')}</p> : <Messages key={`${detail.id}:${detail.readings.current.versionId}:${detail.setStatus?.observationId ?? detail.version}`} detail={detail} />}
         {!detail.thread.viewerInThread ? <Notice tone="info" lines={[label('thread.not_in_thread')]} /> : null}
       </section>
 

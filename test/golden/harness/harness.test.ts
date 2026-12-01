@@ -107,7 +107,7 @@ describe('reportKeys (the "report keys" mode that names the LLM fixtures, plan Â
     };
   }
 
-  it('runs every persona\'s tasks, then a scan, then the tasks again, once per variant, with the draft provider', async () => {
+  it('runs Catch-up-first and Scan-first from fresh baselines for each variant', async () => {
     const log: string[] = [];
     const calls = await reportKeys(fakeFactory(log));
     const perVariant = (v: string) => [
@@ -122,9 +122,16 @@ describe('reportKeys (the "report keys" mode that names the LLM fixtures, plan Â
       'catchup alex #4',
       'catchup priya #3',
       'close',
+      `create ${v} drafts`,
+      'scan alex',
+      'catchup alex #1',
+      'catchup alex #2',
+      'catchup alex #4',
+      'catchup priya #3',
+      'close',
     ];
     expect(REPORT_KEYS_VARIANTS).toEqual(['none', '5a', '5b']);
     expect(log).toEqual(REPORT_KEYS_VARIANTS.flatMap(perVariant));
-    expect(calls.map((c) => c.variant)).toEqual(REPORT_KEYS_VARIANTS.flatMap((v) => Array<string>(8).fill(v)));
+    expect(calls.map((c) => c.variant)).toEqual(REPORT_KEYS_VARIANTS.flatMap((v) => Array<string>(12).fill(v)));
   });
 });

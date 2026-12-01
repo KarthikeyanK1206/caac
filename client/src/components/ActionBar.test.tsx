@@ -91,10 +91,10 @@ describe('ActionBar', () => {
     expect(screen.getByRole('group').getAttribute('aria-busy')).toBe('true');
   });
 
-  it('DR4-3: a successful re-check enables the buttons silently', () => {
+  it('DR4-3: a successful re-check waits for refreshed server actions', () => {
     render(<ActionBar evidenceState="expired" recheck="ok" actions={[off('confirm', 'checking_evidence'), REMIND, off('dismiss', 'checking_evidence')]} onAction={() => {}} />);
-    expect(button(t('action.confirm')).getAttribute('aria-disabled')).toBeNull();
-    expect(screen.queryByText(t('evidence.checking'))).toBeNull();
+    expect(button(t('action.confirm')).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.queryByText(t('evidence.checking'))).not.toBeNull();
     expect(screen.queryByText(t('evidence.unavailable_retry_first'))).toBeNull();
     expect(screen.getByRole('group').getAttribute('aria-busy')).not.toBe('true');
   });

@@ -100,6 +100,7 @@ export interface ObservationRow {
   readonly fingerprint: string;
   readonly messageDigests: Readonly<Record<string, string>> | null;
   readonly prState: PrState | null;
+  readonly prHeadSha: string | null;
   readonly baseRef: string | null;
   readonly referencedThreads: readonly ThreadRef[] | null;
   readonly observedAt: string;
@@ -116,6 +117,7 @@ export const toObservation = (r: Raw): ObservationRow => ({
   fingerprint: str(r.fingerprint),
   messageDigests: jsonOrNull<Record<string, string>>(r.message_digests_json),
   prState: strOrNull(r.pr_state) as PrState | null,
+  prHeadSha: strOrNull(r.pr_head_sha),
   baseRef: strOrNull(r.base_ref),
   referencedThreads: jsonOrNull<ThreadRef[]>(r.referenced_threads_json),
   observedAt: str(r.observed_at),
@@ -258,6 +260,7 @@ export interface AssessmentRow {
   readonly prNumber: number;
   readonly componentId: string;
   readonly factKey: string;
+  readonly inputSignature: string | null;
   readonly prHeadSha: string;
   readonly mappingVersion: number;
   readonly status: AssessmentStatus;
@@ -280,6 +283,7 @@ export const toAssessment = (r: Raw): AssessmentRow => ({
   prNumber: num(r.pr_number),
   componentId: str(r.component_id),
   factKey: str(r.fact_key),
+  inputSignature: strOrNull(r.input_signature),
   prHeadSha: str(r.pr_head_sha),
   mappingVersion: num(r.mapping_version),
   status: str(r.status) as AssessmentStatus,
@@ -331,6 +335,7 @@ export interface SavedView {
   readonly status: RunStatus;
   readonly cardIds: readonly string[];
   readonly pinnedAssessmentIds: readonly number[];
+  readonly droppedExplanations?: readonly number[];
   readonly window: { readonly since: string; readonly until: string; readonly kind: WindowKind };
   readonly coverage: {
     readonly slackThreadsSince: string | null;
@@ -374,6 +379,7 @@ export interface RunRow {
   readonly epoch: number;
   readonly status: RunStatus;
   readonly coverageBound: string | null;
+  readonly stageTimingsMs: Readonly<Record<string, number>>;
   readonly startedAt: string;
   readonly finishedAt: string | null;
   readonly seq: number;
@@ -392,6 +398,7 @@ export const toRun = (r: Raw): RunRow => ({
   epoch: num(r.epoch),
   status: str(r.status) as RunStatus,
   coverageBound: strOrNull(r.coverage_bound),
+  stageTimingsMs: json<Record<string, number>>(r.stage_timings_json),
   startedAt: str(r.started_at),
   finishedAt: strOrNull(r.finished_at),
   seq: num(r.seq),

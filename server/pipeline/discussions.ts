@@ -10,21 +10,27 @@ import { threadSubject } from '../rules/subjects.ts';
 import { containsIdentifier, pathMentions } from '../rules/text.ts';
 import { threadKey } from '../sources/cache.ts';
 import { isoToSlackTs, slackTsToIso } from '../sources/slackTime.ts';
+import type { SlackReplyWindow } from '../sources/ports.ts';
 import { observeThread, type ThreadObservation } from '../sources/subjects.ts';
 import { observe, publish, type PipelineDeps } from './context.ts';
-import { hasRepliesAfterWindow, repliesInWindow, type Discovery } from './discovery.ts';
+import { repliesInWindow, type Discovery } from './discovery.ts';
 import type { AnalyzedPull } from './impact.ts';
 import type { ActiveRun } from './runs.ts';
 
 async function loadThread(
   deps: PipelineDeps, run: ActiveRun, channelId: string, rootTs: string,
-  options: { affectsWindow: boolean; onDeleted: () => void; slackBefore?: string; include: (value: ThreadObservation) => boolean },
+  options: { affectsWindow: boolean; onDeleted: () => void; replyWindow?: SlackReplyWindow; include: (value: ThreadObservation) => boolean },
 ) {
+  const { replyWindow } = options;
   const result = await observe(deps, run, threadSubject(channelId, rootTs), () =>
-    observeThread(deps.slack, channelId, rootTs, { maxPages: deps.limits.slack.pageCapPerRun, ...(options.slackBefore ? { before: options.slackBefore } : {}) }), options);
+    observeThread(deps.slack, channelId, rootTs, { maxPages: deps.limits.slack.pageCapPerRun, ...(replyWindow ? { replyWindow } : {}) }),
+    options);
   if (!result) return null;
-  deps.cache.threads.set(threadKey(channelId, rootTs), result.value.messages);
-  return { channelId, rootTs, ...result.value, observationNo: result.observationNo };
+  const key = threadKey(channelId, rootTs);
+  deps.cache.threads.set(key, result.value.messages);
+  if (replyWindow) deps.cache.wholeThreads.delete(key);
+  else deps.cache.wholeThreads.set(key, true);
+  return { channelId, rootTs, ...result.value, observationNo: result.observationNo, affectsWindow: options.affectsWindow };
 }
 type ReadThread = NonNullable<Awaited<ReturnType<typeof loadThread>>>;
 
@@ -32,6 +38,7 @@ export async function readDiscussions(
   deps: PipelineDeps,
   run: ActiveRun,
   discovery: Discovery,
+  knownAtAdmission: ReturnType<PipelineDeps['queries']['getKnownDecisionThreads']>,
   refs: readonly { channelId: string; rootTs: string }[] = [],
 ) {
   run.check();
@@ -48,11 +55,11 @@ export async function readDiscussions(
   for (const item of [...discovery.threads, ...refs]) {
     if (allowed.has(item.channelId)) window.set(threadKey(item.channelId, item.rootTs), item);
   }
-  const known = deps.queries.getKnownDecisionThreads().filter((thread) => allowed.has(thread.channelId));
+  const known = knownAtAdmission.filter((thread) => allowed.has(thread.channelId));
   const exceptions = new Set([...known, ...refs].map(({ channelId, rootTs }) => threadKey(channelId, rootTs)));
   const { since, until } = run.snapshot.window;
-  const upper = isoToSlackTs(until);
-  const ambiguous = new Set(discovery.threads.filter((thread) => !thread.createdInWindow && hasRepliesAfterWindow(thread, until)).map(({ channelId, rootTs }) => threadKey(channelId, rootTs)));
+  const replyWindow = { since: isoToSlackTs(since), before: isoToSlackTs(until) };
+  const olderRoots = new Set(discovery.threads.filter((thread) => !thread.createdInWindow).map(({ channelId, rootTs }) => threadKey(channelId, rootTs)));
   const ordered = [...window.values()].sort((a, b) => a.rootTs.localeCompare(b.rootTs) || a.channelId.localeCompare(b.channelId));
   ordered.push(...known.filter((thread) => !window.has(threadKey(thread.channelId, thread.rootTs))).slice(0, deps.limits.slack.knownThreadBudget));
 
@@ -62,9 +69,9 @@ export async function readDiscussions(
     const key = threadKey(channelId, rootTs);
     const thread = await loadThread(deps, run, channelId, rootTs, {
       affectsWindow: window.has(key),
-      ...(exceptions.has(key) ? {} : { slackBefore: upper }),
+      ...(exceptions.has(key) ? {} : { replyWindow }),
       onDeleted: () => refreshed.add(key),
-      include: (read) => read.kind !== 'observed' || exceptions.has(key) || !ambiguous.has(key) || repliesInWindow(read.messages, since, until).length > 0,
+      include: (read) => read.kind !== 'observed' || exceptions.has(key) || !olderRoots.has(key) || repliesInWindow(read.messages, since, until).length > 0,
     });
     if (thread?.messages.length) threads.push(thread);
     if (thread) refreshed.add(key);
@@ -95,7 +102,11 @@ export async function extractDiscussions(
     const built = buildExtractDecisionsInput(thread);
     const result = await deps.llm.call(built, { runId: run.snapshot.runId, signal: run.controller.signal });
     run.check();
-    if (result.status === 'budget_paused') run.budgetPaused();
+    if (result.status === 'budget_paused') {
+      run.budgetPaused();
+      if (thread.affectsWindow) run.retainWindow = true;
+    }
+    if (result.status === 'failed' && result.reason !== 'missing_fixture' && thread.affectsWindow) run.reasons.add('decision_analysis_incomplete');
     if (result.status !== 'ok') continue;
     for (const candidate of result.output.candidates) {
       const evidence = new Map<string, DecisionReading['evidence'][number]>();
@@ -123,6 +134,7 @@ export async function extractDiscussions(
 
 export async function judgeDiscussions(
   deps: PipelineDeps, run: ActiveRun, pulls: readonly AnalyzedPull[], extraction: Awaited<ReturnType<typeof extractDiscussions>>,
+  selectedVersions?: ReadonlySet<number>,
 ) {
   const versions = deps.queries.getCurrentDecisionVersions();
   for (const candidate of pulls) {
@@ -134,6 +146,7 @@ export async function judgeDiscussions(
       return diff.status === 'diffed' ? diff.changes : [];
     });
     const pairs = versions.flatMap((decision) => {
+      if (selectedVersions && !selectedVersions.has(decision.id)) return [];
       const key = threadKey(decision.channelId, decision.rootTs);
       const thread = extraction.observed.get(key);
       if (!thread) return [];
@@ -151,21 +164,22 @@ export async function judgeDiscussions(
       const result = await deps.llm.call(built, { runId: run.snapshot.runId, signal: run.controller.signal });
       run.check();
       if (result.status === 'budget_paused') run.budgetPaused();
-      if (result.status !== 'ok') continue;
-      const judged = result.output.judgments[0];
-      if (!judged) continue;
+      const judged = result.status === 'ok' ? result.output.judgments[0] : undefined;
+      const explicitReference = explicitReferenceSignal({ ...thread, decisionId: decision.decisionId, messageTs: thread.messages.map((m) => m.ts), pr: { ...pr, referencedThreads: candidate.referencedThreads } });
+      if (!judged && !explicitReference) continue;
       const mentioned = extraction.identifiers.get(key) ?? [
         ...pathMentions(decision.summary), ...changed.filter((id) => containsIdentifier(decision.summary, id)),
       ];
       const score = linkConfidence({
-        explicitReference: explicitReferenceSignal({ ...thread, decisionId: decision.decisionId, messageTs: thread.messages.map((m) => m.ts), pr: { ...pr, referencedThreads: candidate.referencedThreads } }),
+        explicitReference,
         endpointOverlap: endpointOverlapSignal({ mentionedIdentifiers: mentioned, changedOperations: operations, changedIdentifiers: changed }),
         timing: timingSignal({ pr: { createdAt: pr.createdAt ?? pr.updatedAt, updatedAt: pr.updatedAt }, thread: { firstAt: slackTsToIso(thread.rootTs), lastAt: slackTsToIso(thread.messages.at(-1)!.ts) }, windowDays: deps.rules.link.timingWindowDays }),
-        agreement: judged.agreement,
+        agreement: judged?.agreement ?? null,
       });
-      const outcome: LinkJudgment['outcome'] = score.confidence === null
-        ? { kind: 'no_suggestion', agreement: judged.agreement }
-        : { kind: 'scored', confidence: score.confidence, signals: score.signals, rationale: judged.rationale, agreement: judged.agreement, signalsDisagree: score.signalsDisagree };
+      const outcome: LinkJudgment['outcome'] | null = score.confidence === null
+        ? (judged ? { kind: 'no_suggestion', agreement: judged.agreement } : null)
+        : { kind: 'scored', confidence: score.confidence, signals: score.signals, rationale: judged?.rationale ?? 'The pull request explicitly references this decision.', agreement: judged?.agreement ?? null, signalsDisagree: score.signalsDisagree };
+      if (!outcome) continue;
       publish(deps, run, { linkJudgments: [{
         channelId: thread.channelId, rootTs: thread.rootTs, prNumber: pr.number, prHeadSha: pr.headSha,
         decisionVersionId: decision.id, threadObservationNo: thread.observationNo, prObservationNo: candidate.observationNo, outcome,

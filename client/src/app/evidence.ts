@@ -2,6 +2,8 @@
 // expired item, which runs as soon as the item renders.
 import { useEffect, useRef, useState } from 'react';
 import type { EvidenceResponse } from '#shared/dto/evidence.ts';
+import type { ItemRef } from '#shared/dto/evidence.ts';
+import type { z } from 'zod';
 import type { EvidenceState } from '#shared/enums.ts';
 import type { EvidenceRef } from '#shared/evidence.ts';
 import { encodeEvidenceRef } from '#shared/evidence.ts';
@@ -9,12 +11,15 @@ import { useLoad } from '../api/hooks.ts';
 import type { Recheck } from '../components/ActionBar.tsx';
 import { useAnnounce } from '../components/LiveRegion.tsx';
 import { t } from '../lib/text.ts';
-import { useApi } from './context.tsx';
+import { useApi, useErrorRouter } from './context.tsx';
 
-export function useEvidence(ref: EvidenceRef | null) {
+export function useEvidence(ref: EvidenceRef | null, observation?: number | null) {
   const api = useApi();
   const key = ref ? encodeEvidenceRef(ref) : null;
-  return useLoad<EvidenceResponse>(key ? () => api.call('evidence', { params: { ref: key } }) : null, [key]);
+  const identity = `${key ?? ''}:${observation ?? ''}`;
+  const loaded = useLoad<{ identity: string; result: EvidenceResponse }>(key ? async () => ({ identity, result: await api.call('evidence', { params: { ref: key } }) }) : null, [api, identity]);
+  const data = loaded.data?.identity === identity ? loaded.data.result : null;
+  return { data, error: loaded.error, loading: key !== null && (loaded.loading || (!data && !loaded.error)) };
 }
 
 /**
@@ -22,41 +27,44 @@ export function useEvidence(ref: EvidenceRef | null) {
  * every subject is available (a deleted source doesn't block, X9); `failed` otherwise, announced in the
  * live region ("Couldn't check the evidence. Retry evidence is available."). Success is silent.
  */
-export function useRecheck(evidenceState: EvidenceState, refs: readonly EvidenceRef[]): Recheck {
+export function useRecheck<T extends { evidenceState: EvidenceState }>(evidenceState: EvidenceState, refs: readonly EvidenceRef[], itemRef: ItemRef, epoch: number, schema: z.ZodType<T>, onReplace: (item: T) => void): Recheck {
   const api = useApi();
+  const route = useErrorRouter();
   const announce = useAnnounce();
   const [state, setState] = useState<Recheck>('idle');
   const keys = refs.map((r) => encodeEvidenceRef(r)).join(',');
-  const done = useRef<string | null>(null);
+  const replace = useRef(onReplace);
+  replace.current = onReplace;
+  const { type, id } = itemRef;
 
   useEffect(() => {
-    if (evidenceState !== 'expired' || keys === '') {
+    if (evidenceState !== 'expired') {
       setState('idle');
-      done.current = null;
       return;
     }
-    if (done.current === keys) return;
-    done.current = keys;
     let live = true;
     setState('checking');
-    Promise.all(keys.split(',').map((ref) => api.call('evidence', { params: { ref } }))).then(
-      (results) => {
+    void (async () => {
+      try {
+        const results = await Promise.all(keys ? keys.split(',').map((ref) => api.call('evidence', { params: { ref } })) : []);
         if (!live) return;
-        const ok = results.every((r) => r.availability === 'available');
-        setState(ok ? 'ok' : 'failed');
-        if (!ok) announce(t('evidence.recheck_failed'));
-      },
-      () => {
+        if (results.some((r) => r.availability !== 'available' && !r.deleted)) throw new Error('Evidence unavailable');
+        const response = await api.call('retryEvidence', { body: { itemRef: { type, id }, epoch } });
         if (!live) return;
+        const refreshed = schema.parse(response.item);
+        replace.current(refreshed);
+        if (refreshed.evidenceState === 'available' || refreshed.evidenceState === 'changed') return;
+        throw new Error('Evidence unavailable');
+      } catch (error) {
+        if (!live || route(error)) return;
         setState('failed');
         announce(t('evidence.recheck_failed'));
-      },
-    );
+      }
+    })();
     return () => {
       live = false;
-      done.current = null;
     };
-  }, [api, announce, evidenceState, keys]);
+  }, [api, announce, evidenceState, keys, type, id, epoch, route, schema]);
 
   return state;
 }

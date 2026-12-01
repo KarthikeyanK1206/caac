@@ -184,6 +184,8 @@ export const VOCABULARY = {
   'partial.github_unreachable': e("GitHub couldn't be reached. Slack results are shown.", 'plain', null, 'DR3-3 (K2)'),
   'partial.slack_history_too_long': e('Slack history was too long to read in one catch-up. Refresh continues where it stopped.', 'plain', null, 'DR3-3 (K2)'),
   'partial.newer_results': e('Newer results arrived during this catch-up.', 'plain', null, 'DR3-3'),
+  'partial.decision_analysis_incomplete': e('Some discussions could not be analyzed.', 'plain', null, 'DR3-3'),
+  'updates.slack_history_capped': e('This date range contains more Slack history than can be shown.', 'plain', null, 'FR-CU-06'),
   'partial.nothing_skipped': e('Nothing is skipped: your next catch-up starts from {date}.', 'plain', null, 'DR3-3'),
   'budget.paused': e('AI analysis is paused for today. Rule facts and All updates still work.', 'notice', null, '§13.3 AI budget reached'),
 

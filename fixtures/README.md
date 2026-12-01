@@ -15,9 +15,8 @@ from live sources). The formats are frozen in `shared/fixtures/` and `shared/bas
 - `llm-drafts/`: the hand-written LLM outputs, `default.json` and `variant-<v>.json`. Their IDs are
   symbolic (`<msg:T1#0>`, `<change:user_name>`, `<citation:user_name>`), because the real IDs and the
   request keys come from the pipeline's input builders.
-- `llm/<task>/<requestKey>.json` and `variants/<v>.json` replay the Tier A calls. The report-keys run
-  records calls against the drafts. `node scripts/fixture-tools.ts materialize <calls.json>` regenerates
-  the replay files. The fixture consistency test compares them with the real pipeline's keys.
+- `llm/<task>/<requestKey>.json` and `variants/<v>.json` replay the base scenario and both variants.
+  The report-keys run starts from fresh baselines for Catch-up-first and Scan-first. `node scripts/fixture-tools.ts materialize <calls.json>` regenerates the files from the recorded requests. The consistency tests check that each real replay request succeeds at the gateway.
 
 Permalinks in PR bodies are tokens, `{{slack-permalink:<channelId>:<offsetMinutes>:<seq>}}`, because
 message timestamps derive from the reset time; the fixture GitHub adapter replaces them.

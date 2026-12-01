@@ -1,6 +1,9 @@
 import type { ImpactUncertainReason } from '#shared/enums.ts';
+import { createHash } from 'node:crypto';
+import { canonicalJson } from '#shared/canonical.ts';
 import { buildExplainImpactInput } from '../llm/inputs/explainImpact.ts';
-import { cardIdFor } from '../queries/cards.ts';
+import { applyDroppedExplanation, cardIdFor } from '../queries/cards.ts';
+import type { AssessmentSuggestion } from '../commands/pipeline-api.ts';
 import type { TaskComponent } from '../queries/api.ts';
 import { findCitations, type ComponentFile } from '../rules/citations.ts';
 import { assessImpact } from '../rules/classification.ts';
@@ -17,7 +20,14 @@ import type { ActiveRun } from './runs.ts';
 
 export async function loadPull(deps: PipelineDeps, run: ActiveRun, number: number) {
   const observation = await observe(deps, run, prSubject(number), () =>
-    observePull(deps.github, number, { workspaceDomain: deps.sources.slack.workspaceDomain }));
+    observePull(deps.github, number, { workspaceDomain: deps.sources.slack.workspaceDomain }), {
+    include: (value) => {
+      const changed = value.kind === 'failed' ? value.code === 'pr_changed_during_read'
+        : run.snapshot.kind === 'catchup' && value.pull.updatedAt > run.snapshot.window.until;
+      if (changed) run.reasons.add('newer_results_arrived');
+      return !changed;
+    },
+  });
   if (!observation) return null;
   const { value, observationNo } = observation;
   deps.cache.pulls.set(pullKey(number), { pull: value.pull, files: value.files });
@@ -64,7 +74,14 @@ export async function loadComponent(deps: PipelineDeps, run: ActiveRun, componen
     }
   }
   run.check();
-  return { component, headSha: value.headSha, files, captured, missingPaths: value.missingPaths };
+  const inputSignature = createHash('sha256').update(canonicalJson({
+    fingerprint: value.fingerprint,
+    mappingVersion: component.mappingVersion,
+    rulesVersion: effectiveRulesVersion(deps.rules),
+    promptVersion: deps.llm.prompts.explain_impact.version,
+    model: deps.limits.llm.model.fixture,
+  })).digest('hex');
+  return { component, headSha: value.headSha, files, captured, missingPaths: value.missingPaths, inputSignature };
 }
 export type AnalyzedComponent = NonNullable<Awaited<ReturnType<typeof loadComponent>>>;
 
@@ -120,6 +137,29 @@ export async function draftImpact(deps: PipelineDeps, run: ActiveRun, match: Imp
   const prepared = deps.llm.prepare(built);
   const existing = deps.queries.getReadyAssessment(pr.number, component.id, key);
   const reusable = existing?.hasExplanation && existing.promptVersion === prepared.promptVersion && existing.model === prepared.model;
+  const projection = () => {
+    run.snapshot.cards = deps.queries.getCards(run.personaId, run.snapshot.taskId!, run.cardIds, deps.clock.now())
+      .map((card) => applyDroppedExplanation(card, run.droppedExplanations));
+  };
+  const show = (id: number) => {
+    run.cardIds.push(cardIdFor(pr.number, component.id));
+    run.assessmentIds.push(id);
+    projection();
+  };
+  const assessment: AssessmentSuggestion = {
+    prNumber: pr.number, componentId: component.id, factKey: key, prHeadSha: pr.headSha,
+    mappingVersion: component.mappingVersion, status: 'ready',
+    relevance: { label: match.relevance.label, signals: match.relevance.signals }, changedElements: changes, citations,
+    uncertainReads, uncertainReasons: reasons, explanation: null, nextActions: [],
+    promptVersion: prepared.promptVersion, model: prepared.model, prObservationNo: pull.observationNo,
+  };
+  let staged: number | undefined;
+  if (!reusable && !existing) {
+    const result = publish(deps, run, { assessments: [assessment] }, files.captured);
+    if (!result) return;
+    staged = result.assessmentIds[0]!;
+    show(staged);
+  }
   const result = reusable ? null : await deps.llm.call(built, { runId: run.snapshot.runId, signal: run.controller.signal });
   run.check();
   if (result?.status === 'budget_paused') {
@@ -129,14 +169,12 @@ export async function draftImpact(deps: PipelineDeps, run: ActiveRun, match: Imp
   if (result?.status === 'failed') reasons.push('explanation_invalid');
   const out = result?.status === 'ok' ? result.output : null;
   const applied = publish(deps, run, { assessments: [{
-    prNumber: pr.number, componentId: component.id, factKey: key, prHeadSha: pr.headSha,
-    mappingVersion: component.mappingVersion, status: result?.status === 'failed' ? 'failed' : 'ready',
-    relevance: { label: match.relevance.label, signals: match.relevance.signals }, changedElements: changes, citations,
-    uncertainReads, uncertainReasons: reasons, explanation: out?.explanation ?? null, nextActions: out?.next_actions ?? [],
-    promptVersion: prepared.promptVersion, model: prepared.model, prObservationNo: pull.observationNo,
+    ...assessment,
+    inputSignature: files.inputSignature,
+    status: result?.status === 'failed' ? 'failed' : 'ready',
+    uncertainReasons: reasons, explanation: out?.explanation ?? null, nextActions: out?.next_actions ?? [],
   }] }, files.captured);
-  if (!applied) return;
-  run.cardIds.push(cardIdFor(pr.number, component.id));
-  run.assessmentIds.push(applied.assessmentIds[0]!);
-  run.snapshot.cards = [...deps.queries.getCards(run.personaId, run.snapshot.taskId!, run.cardIds, deps.clock.now())];
+  if (!applied && staged !== undefined) run.droppedExplanations.add(staged);
+  if (staged !== undefined) projection();
+  else if (applied) show(applied.assessmentIds[0]!);
 }

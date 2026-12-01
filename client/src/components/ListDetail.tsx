@@ -9,7 +9,7 @@ export function ListDetail({ list, detail, detailLabelId, onClose }: { list: Rea
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== 'Escape' || !detail || event.defaultPrevented) return;
     event.preventDefault();
-    const selected = root.current?.querySelector<HTMLElement>('[data-list-item][aria-current="true"]');
+    const selected = root.current?.querySelector<HTMLElement>('[data-list-item][aria-current="true"]') ?? root.current?.querySelector<HTMLElement>('[data-list-item][tabindex="0"]');
     onClose();
     requestAnimationFrame(() => selected?.focus());
   };

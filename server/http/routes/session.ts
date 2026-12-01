@@ -18,7 +18,7 @@ export function registerSessionRoutes({ define, deps }: Registrar): void {
     if (!secretsEqual((body as { accessCode: string }).accessCode, config.accessCode)) throw new HttpError('UNAUTHENTICATED', 'That access code is not right.');
     const settings = queries.getSettings();
     // A fresh study session gets its locked persona (D10).
-    const session: SessionPayload = { epoch: settings.epoch, ...(settings.studyPersonaId !== null ? { persona: settings.studyPersonaId } : {}) };
+    const session: SessionPayload = { epoch: settings.epoch, studySessionId: randomUUID(), ...(settings.studyPersonaId !== null ? { persona: settings.studyPersonaId } : {}) };
     writeSession(reply, session);
     return meFor(deps, session, settings);
   });
@@ -30,7 +30,8 @@ export function registerSessionRoutes({ define, deps }: Registrar): void {
     const settings = queries.getSettings();
     if (!config.roster.personas.some((p) => p.id === personaId)) throw new HttpError('VALIDATION', 'That is not a persona.');
     if (settings.studyPersonaId !== null && settings.studyPersonaId !== personaId) throw new HttpError('FORBIDDEN', 'The facilitator set the persona for this session.');
-    const next: SessionPayload = { persona: personaId, epoch: settings.epoch, ...(session?.admin === true && session.epoch === settings.epoch ? { admin: true } : {}) };
+    const fresh = session?.epoch === settings.epoch;
+    const next: SessionPayload = { persona: personaId, epoch: settings.epoch, studySessionId: (fresh && session?.studySessionId) || randomUUID(), ...(fresh && session?.admin === true ? { admin: true } : {}) };
     writeSession(reply, next);
     return meFor(deps, next, settings);
   });
@@ -41,3 +42,4 @@ export function registerSessionRoutes({ define, deps }: Registrar): void {
     clearSession(reply);
   });
 }
+import { randomUUID } from 'node:crypto';

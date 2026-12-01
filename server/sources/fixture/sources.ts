@@ -24,6 +24,7 @@ export interface FixtureSourcesOptions {
   readonly threadPageSize?: number;
   /** limits.fixture.latencyMs (A-6); 0 in tests. */
   readonly latencyMs?: FixtureLatency;
+  readonly concurrency?: Readonly<Record<'github' | 'slack', number>>;
 }
 
 export interface FixtureSources {
@@ -47,7 +48,7 @@ export function createFixtureSources(options: FixtureSourcesOptions): FixtureSou
   const whitelist = createWhitelist(options.sources);
   const urls = createUrlBuilders({ slackWorkspaceDomain: options.sources.slack.workspaceDomain, githubOwner: repo.owner, githubRepo: repo.name });
   const world = createFixtureWorld(scenario, { clock: options.clock, resetAt: options.resetAt, permalink: (channelId, ts) => urls.slackPermalink(channelId, ts) });
-  const gate = createFixtureGate(options.latencyMs ? { latencyMs: options.latencyMs } : {});
+  const gate = createFixtureGate({ ...(options.latencyMs ? { latencyMs: options.latencyMs } : {}), ...(options.concurrency ? { concurrency: options.concurrency } : {}) });
   const github = guardGitHubPort({ owner: repo.owner, repo: repo.name }, whitelist, () => createFixtureGitHubPort(world, gate));
   const slack = guardSlackPort(
     createFixtureSlackPort(world, gate, {

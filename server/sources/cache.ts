@@ -53,6 +53,7 @@ export interface CachedPull {
 /** Raw content per thread and per PR. */
 export interface RawCache {
   readonly threads: TtlCache<readonly SlackMessage[]>;
+  readonly wholeThreads: TtlCache<true>;
   readonly pulls: TtlCache<CachedPull>;
   /** Called by reset (design §9 item 5). */
   clear(): void;
@@ -62,12 +63,15 @@ export interface RawCache {
 export function createRawCache(options: { readonly clock: ClockPort; readonly ttlMinutes: number }): RawCache {
   const ttlMs = options.ttlMinutes * 60_000;
   const threads = createTtlCache<readonly SlackMessage[]>({ clock: options.clock, ttlMs });
+  const wholeThreads = createTtlCache<true>({ clock: options.clock, ttlMs });
   const pulls = createTtlCache<CachedPull>({ clock: options.clock, ttlMs });
   return {
     threads,
+    wholeThreads,
     pulls,
     clear() {
       threads.clear();
+      wholeThreads.clear();
       pulls.clear();
     },
   };

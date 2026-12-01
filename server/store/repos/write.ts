@@ -29,6 +29,7 @@ export interface WriteRepo {
     fingerprint: string;
     messageDigests: Readonly<Record<string, string>> | null;
     prState: string | null;
+    prHeadSha?: string | null;
     baseRef: string | null;
     referencedThreads: readonly ThreadRef[] | null;
     observedAt: string;
@@ -137,6 +138,7 @@ export function createWriteRepo(db: Db): WriteRepo {
         subject_id: r.subjectId,
         observation_no: r.observationNo,
         fingerprint: r.fingerprint,
+        pr_head_sha: r.prHeadSha ?? null,
         message_digests_json: r.messageDigests === null ? null : JSON.stringify(r.messageDigests),
         pr_state: r.prState,
         base_ref: r.baseRef,
