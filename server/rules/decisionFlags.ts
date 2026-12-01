@@ -1,7 +1,6 @@
 // Derived decision flags (design §4 `decision` notes; DR3-1, K-6, OV4-16, W4, OV5-4, UD-28). Pure.
 // WP2 implements; WP0 fixes the signature.
 import type { DecisionFlag, HumanStatus } from '#shared/enums.ts';
-import { notImplemented } from './stub.ts';
 
 export interface DecisionFlagInput {
   readonly humanStatus: HumanStatus | null;
@@ -18,6 +17,12 @@ export interface DecisionFlagInput {
  * status and materially newer), "Changed since analysis" (digests differ, shown only while the current
  * version isn't materially newer).
  */
-export function decisionFlags(_input: DecisionFlagInput): DecisionFlag[] {
-  return notImplemented('decisionFlags', 'WP2');
+export function decisionFlags(input: DecisionFlagInput): DecisionFlag[] {
+  if (input.humanStatus !== null && input.currentIsMateriallyNewer) {
+    return [input.humanStatus === 'confirmed' ? 'changed_since_confirmed' : 'changed_since_reviewed'];
+  }
+  if (input.observedDigests === null) return [];
+  const observed = input.observedDigests;
+  // A cited message edited or missing from a successful read (OV6-7); new unrelated replies don't count (OV5-4).
+  return Object.entries(input.boundDigests).some(([id, digest]) => observed[id] !== digest) ? ['changed_since_analysis'] : [];
 }
