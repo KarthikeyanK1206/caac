@@ -37,6 +37,8 @@ export const SOURCES: SourceBlock = {
       { id: CH.alpha, name: 'alpha', whitelisted: true },
       { id: CH.beta, name: 'beta', whitelisted: true },
       { id: CH.closed, name: 'closed', whitelisted: false },
+      // Whitelisted in config but gone from Slack (config drift): reads get channel_not_found.
+      { id: CH.missing, name: 'gone', whitelisted: true },
     ],
   },
   github: { owner: OWNER, repo: REPO, defaultBranch: 'main', contractPath: 'api/contract.yaml' },
