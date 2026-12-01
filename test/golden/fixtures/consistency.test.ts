@@ -130,7 +130,10 @@ describe('GitHub fixtures', () => {
     const refs: string[] = [];
     const walk = (v: unknown): void => {
       if (Array.isArray(v)) v.forEach(walk);
-      else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) k === '$ref' ? refs.push(String(x)) : walk(x);
+      else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) {
+        if (k === '$ref') refs.push(String(x));
+        else walk(x);
+      }
     };
     walk(loadYaml(s.mainFiles.get(sources.github.contractPath)!));
     expect(refs.length).toBeGreaterThan(0);

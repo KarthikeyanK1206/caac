@@ -11,10 +11,13 @@ export class DraftLlmProvider implements LlmProvider {
   private variant: Variant = 'none';
   private readonly recorded: RecordedLlmCall[] = [];
 
-  constructor(
-    private readonly scenario: Scenario,
-    private readonly drafts: LlmDrafts,
-  ) {}
+  private readonly scenario: Scenario;
+  private readonly drafts: LlmDrafts;
+
+  constructor(scenario: Scenario, drafts: LlmDrafts) {
+    this.scenario = scenario;
+    this.drafts = drafts;
+  }
 
   /** The harness sets the variant on every reset. */
   setVariant(variant: Variant): void {
