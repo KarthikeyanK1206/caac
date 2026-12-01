@@ -1,0 +1,51 @@
+/* Design tokens (design §13.2, D8). Light theme only (§13.1 restated contracts). Every lane uses these
+   values; a full design system is deferred to /design-consultation (TODOS.md). */
+:root {
+  /* Base colours */
+  --bg: #FFFFFF;
+  --surface: #F7F8FA;
+  --border: #E3E6EB;
+  --text: #1A1D23;
+  --text-muted: #5B6270;
+  --accent: #2457D6;
+
+  /* Status colours: always paired with an icon and text, never colour alone */
+  --ok: #1E7F4F;
+  --warn: #B25E09;
+  --danger: #B42318;
+
+  /* Diff rows, with +/− markers */
+  --diff-add: #E8F5EC;
+  --diff-remove: #FBEAEA;
+
+  /* Tints derived for boxes (text on them stays --text) */
+  --notice-bg: #FDF3E7;
+  --notice-border: #E9C59A;
+  --info-bg: #EEF3FD;
+  --info-border: #BFD0F5;
+  --highlight: #FFF4C2;
+
+  /* Type */
+  --font-ui: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-code: 'IBM Plex Mono', ui-monospace, monospace;
+  --font-size-body: 16px;
+  --line-height-body: 1.5;
+  --font-size-small: 14px;
+  --font-size-code: 14px;
+  --font-size-h2: 20px;
+  --font-size-h1: 24px;
+
+  /* Spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  /* Radius, borders, shadows: no shadows except popovers */
+  --radius-control: 6px;
+  --radius-card: 8px;
+  --border-width: 1px;
+  --shadow-popover: 0 4px 12px rgba(0,0,0,.08);
+}
