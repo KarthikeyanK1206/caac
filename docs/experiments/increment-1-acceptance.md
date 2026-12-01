@@ -2,7 +2,7 @@
 
 ## Local fixture handover · December 1, 2026
 
-The fixture application is ready for local use. The E-1 sandbox checks are recorded. The Slack app's revocation date, hosted E-6 check, deployed walkthrough and owner sign-off are open. [Run the fixture application](../../README.md).
+The fixture application is ready for local use. The E-1 sandbox checks are recorded. The Slack app's calendar revocation date, hosted E-6 check, deployed walkthrough and owner sign-off are open. [Run the fixture application](../../README.md).
 
 | Check | Local result |
 |---|---|
@@ -33,7 +33,7 @@ The fixture application is ready for local use. The E-1 sandbox checks are recor
 
 ## Remaining for Increment 1 sign-off
 
-1. Supply the Slack sandbox app's revocation date for the README. The live [E-1 results](e1-slack-smoke.md) and Slack port checks are recorded.
+1. Record the Slack sandbox app's calendar revocation date in the README once the hosting trial starts. The owner plans to revoke access after seven days. [E-1 results](e1-slack-smoke.md)
 2. Select the host and approve the [E-6 probe deployment](e6-host-check.md). Verify TLS, cookies, polling and persistence after redeploy on the chosen host.
 3. Obtain the separate app deployment approval. Verify the deployed walkthrough in Chrome and Safari, including all reset variants, study persona lock and two participant sessions. Record screenshots and confirm the SQLite state survives a redeploy.
 4. Obtain owner sign-off. GitHub publishing, a remote and merging to `main` require separate approval.

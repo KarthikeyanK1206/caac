@@ -50,4 +50,4 @@ The probe checks the scratch channel’s name before reading it. Its output incl
 
 ## Slack port freeze
 
-The observed deletion and access responses match the design's error taxonomy and fixture behavior. The URL builder supports the direct root and threaded root links. Tests cover both links and the transition when the last reply is removed. The owner still needs to supply the Slack app's revocation date for the README.
+The observed deletion and access responses match the design's error taxonomy and fixture behavior. The URL builder supports the direct root and threaded root links. Tests cover both links and the transition when the last reply is removed. The owner plans to revoke the Slack sandbox app's token seven days after the hosting trial starts.
