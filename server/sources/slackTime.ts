@@ -43,6 +43,12 @@ export function addDays(iso: string, days: number): string {
   return new Date(ms(iso) + days * DAY_MS).toISOString();
 }
 
+/** The ts one microsecond earlier (turns an exclusive upper bound into the port's inclusive one). */
+export function previousSlackTs(ts: string): string {
+  const [seconds, micros] = parts(ts);
+  return micros > 0 ? `${seconds}.${String(micros - 1).padStart(6, '0')}` : `${seconds - 1}.999999`;
+}
+
 /** Throws unless `ts` is a Slack ts. */
 export function assertSlackTs(ts: string): void {
   parts(ts);

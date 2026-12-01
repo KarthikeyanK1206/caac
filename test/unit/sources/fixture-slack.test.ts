@@ -19,7 +19,7 @@ async function rejection(promise: Promise<unknown>): Promise<SlackSourceError> {
 }
 
 describe('history', () => {
-  it('returns only thread roots, newest first, with oldest ≤ ts < latest', async () => {
+  it('returns only thread roots, newest first, with oldest ≤ ts ≤ latest', async () => {
     const { slack } = makeTestbed();
     const page = await slack.readHistory(CH.alpha, ALL, null);
     expect(tsList(page.messages)).toEqual([ts(ROOT.lone), ts(ROOT.recent), ts(ROOT.edited), ts(ROOT.oldReply), ts(ROOT.oldQuiet), ts(ROOT.ancient)]);
@@ -28,7 +28,7 @@ describe('history', () => {
     expect(page.messages.every((m) => m.threadTs === null || m.threadTs === m.ts)).toBe(true);
 
     const bounded = await slack.readHistory(CH.alpha, { oldest: ts(ROOT.recent), latest: ts(ROOT.lone) }, null);
-    expect(tsList(bounded.messages)).toEqual([ts(ROOT.recent)]);
+    expect(tsList(bounded.messages)).toEqual([ts(ROOT.lone), ts(ROOT.recent)]);
   });
 
   it('pages with an opaque cursor and the configured page size, with no duplicates', async () => {

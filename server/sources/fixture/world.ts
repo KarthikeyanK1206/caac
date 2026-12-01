@@ -23,21 +23,23 @@ import type { FixtureScenario } from './scenario.ts';
 export type ThreadLookup =
   | { readonly kind: 'ok'; readonly messages: readonly SlackMessage[] }
   | { readonly kind: 'channel_not_found' }
-  | { readonly kind: 'thread_not_found' };
+  | { readonly kind: 'thread_not_found' }
+  /** The ts belongs to a message timed after the clock: not posted yet, so not a deletion. */
+  | { readonly kind: 'not_yet_posted' };
 
 export interface SlackWorld {
   channel(channelId: string): { readonly id: string; readonly name: string } | null;
   /** Visible roots (incl. deletion placeholders) newest first; null for an unknown channel. */
   roots(channelId: string): readonly SlackMessage[] | null;
-  /** The root then every visible reply, oldest first. */
-  thread(channelId: string, rootTs: string): ThreadLookup;
+  /** The root then every visible reply, oldest first; `ts` may be the root's or any reply's (as conversations.replies). */
+  thread(channelId: string, ts: string): ThreadLookup;
 }
 
 export interface GitHubWorld {
   readonly owner: string;
   readonly name: string;
   defaultBranchHead(): { readonly branch: string; readonly sha: string };
-  /** Visible PRs (created at or before now). */
+  /** Visible PRs (created and last updated at or before now). */
   pulls(): readonly PullDetail[];
   pull(number: number): PullDetail | null;
   pullFiles(number: number): readonly PullFile[] | null;
@@ -216,10 +218,12 @@ export function createFixtureWorld(scenario: FixtureScenario, options: { readonl
       }
       return roots.sort((a, b) => compareSlackTs(b.ts, a.ts));
     },
-    thread(channelId, rootTs) {
+    thread(channelId, ts) {
       const channel = state.channels.get(channelId);
       if (!channel) return { kind: 'channel_not_found' };
-      const thread = readable(channel, rootTs);
+      const message = channel.messages.get(ts);
+      if (message && !visible(message.ts)) return { kind: 'not_yet_posted' };
+      const thread = readable(channel, message?.rootTs ?? ts);
       if (!thread) return { kind: 'thread_not_found' };
       return { kind: 'ok', messages: [toMessage(thread.root, thread.replies), ...thread.replies.map((r) => toMessage(r, []))] };
     },
@@ -246,7 +250,8 @@ export function createFixtureWorld(scenario: FixtureScenario, options: { readonl
     owner: repo.owner,
     name: repo.name,
     defaultBranchHead: () => ({ branch: repo.defaultBranch, sha: state.mainSha }),
-    pulls: () => [...state.prs.values()].filter(pullVisible).map(detail),
+    pulls: () =>
+      [...state.prs.values()].filter((pr) => pullVisible(pr) && Date.parse(pr.updatedAt) <= Date.parse(clock.now())).map(detail),
     pull(number) {
       const pr = visiblePr(number);
       return pr ? detail(pr) : null;

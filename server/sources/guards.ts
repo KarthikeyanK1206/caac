@@ -8,9 +8,12 @@
 //   threads, allowlisted threads referenced by candidate PRs (UD-17), and tracked PRs re-read outside
 //   the window (UD-24, UD-26). An out-of-window read is a pipeline bug, so it throws SourceGuardError,
 //   which classifySourceError doesn't treat as a source failure.
+// - Per run, file and tree reads are limited to refs the run may inspect: the default branch (name and
+//   the head it reported), the heads of candidate and tracked PRs once read, and the commits stored
+//   assessments cite (`pinnedRefs`). Issue reads are limited to the persona's logins and tasks.
 import type { SourceBlock } from '#shared/config.ts';
 import { threadKey } from './cache.ts';
-import { extractReferencedThreads, MAX_LOOKBACK_DAYS } from './discovery.ts';
+import { clampLookback, extractReferencedThreads, MAX_LOOKBACK_DAYS } from './discovery.ts';
 import { NOT_WHITELISTED_CODE, slackError } from './errors.ts';
 import type { GitHubPort, SlackPort } from './ports.ts';
 import { addDays, compareSlackTs, isoToSlackTs } from './slackTime.ts';
@@ -33,6 +36,7 @@ export interface Whitelist {
   isChannelAllowed(channelId: string): boolean;
   isRepoAllowed(owner: string, repo: string): boolean;
   readonly repo: { readonly owner: string; readonly repo: string };
+  readonly defaultBranch: string;
   /** `<workspace>.slack.com`, for permalinks and referenced-thread extraction. */
   readonly workspaceDomain: string;
 }
@@ -44,6 +48,7 @@ export function createWhitelist(block: SourceBlock): Whitelist {
     isChannelAllowed: (channelId) => channels.has(channelId),
     isRepoAllowed: (owner, name) => owner === repo.owner && name === repo.repo,
     repo,
+    defaultBranch: block.github.defaultBranch,
     workspaceDomain: block.slack.workspaceDomain,
   };
 }
@@ -96,6 +101,12 @@ export interface WindowGuardInput {
   readonly knownThreads: Iterable<ThreadId>;
   /** PRs with a stored assessment or link the persona can see (UD-24, UD-26). */
   readonly trackedPrs: Iterable<number>;
+  /** Commits stored assessments cite (component commits, assessed PR heads): pinned reads (OV5-5). */
+  readonly pinnedRefs?: Iterable<string>;
+  /** The persona's GitHub logins, whose assigned issues (tasks) may be listed. */
+  readonly assigneeLogins?: Iterable<string>;
+  /** The persona's task (issue) numbers. */
+  readonly taskIds?: Iterable<number>;
 }
 
 export interface WindowGuard {
@@ -107,8 +118,15 @@ export interface WindowGuard {
   allowsPullListing(since: string): boolean;
   /** A PR read: a candidate (listed in the window) or a tracked PR. */
   allowsPull(number: number): boolean;
-  /** PRs the window listing returned become candidates. */
-  admitCandidatePulls(numbers: Iterable<number>): void;
+  /** PRs the window listing returned become candidates if updated at or before the run's upper bound; returns those admitted. */
+  admitCandidatePulls<P extends { readonly number: number; readonly updatedAt: string }>(pulls: Iterable<P>): P[];
+  /** A file or tree read at `ref`: the default branch, an admitted commit, or a pinned one. */
+  allowsRef(ref: string): boolean;
+  /** Commits the run has seen (the default-branch head, a readable PR's head). */
+  admitRefs(refs: Iterable<string>): void;
+  allowsIssueListing(login: string): boolean;
+  allowsIssue(number: number): boolean;
+  admitIssues(numbers: Iterable<number>): void;
   /** Threads a candidate PR references; only allowlisted ones become readable, and only for a candidate (UD-17). */
   admitReferencedThreads(prNumber: number, threads: Iterable<ThreadId>): void;
 }
@@ -116,12 +134,13 @@ export interface WindowGuard {
 const isTs = (ts: string) => /^\d{10}\.\d{6}$/.test(ts);
 
 export function createWindowGuard(input: WindowGuardInput): WindowGuard {
-  const lookbackDays = Math.min(input.lookbackDays, MAX_LOOKBACK_DAYS);
+  const lookbackDays = clampLookback(input.lookbackDays);
   const window =
     input.window === null
       ? null
       : {
           sinceMs: Date.parse(input.window.since),
+          upperMs: Date.parse(input.window.upperBound),
           historyStartTs: isoToSlackTs(addDays(input.window.since, -lookbackDays)),
           upperTs: isoToSlackTs(input.window.upperBound),
         };
@@ -129,6 +148,9 @@ export function createWindowGuard(input: WindowGuardInput): WindowGuard {
   const tracked = new Set(input.trackedPrs);
   const candidates = new Set<number>();
   const referenced = new Set<string>();
+  const refs = new Set<string>([input.whitelist.defaultBranch, ...(input.pinnedRefs ?? [])]);
+  const logins = new Set(input.assigneeLogins ?? []);
+  const issues = new Set(input.taskIds ?? []);
   const allowed = (channelId: string) => input.whitelist.isChannelAllowed(channelId);
 
   return {
@@ -149,8 +171,20 @@ export function createWindowGuard(input: WindowGuardInput): WindowGuard {
     allowsPull(number) {
       return candidates.has(number) || tracked.has(number);
     },
-    admitCandidatePulls(numbers) {
-      for (const n of numbers) candidates.add(n);
+    admitCandidatePulls(pulls) {
+      if (window === null) return [];
+      const admitted = [...pulls].filter((p) => Date.parse(p.updatedAt) <= window.upperMs);
+      for (const p of admitted) candidates.add(p.number);
+      return admitted;
+    },
+    allowsRef: (ref) => refs.has(ref),
+    admitRefs(more) {
+      for (const r of more) refs.add(r);
+    },
+    allowsIssueListing: (login) => logins.has(login),
+    allowsIssue: (number) => issues.has(number),
+    admitIssues(numbers) {
+      for (const n of numbers) issues.add(n);
     },
     admitReferencedThreads(prNumber, threads) {
       if (!candidates.has(prNumber)) return;
@@ -192,16 +226,19 @@ export function guardPortsForRun(
       },
     },
     github: {
-      getDefaultBranchHead: () => github.getDefaultBranchHead(),
+      async getDefaultBranchHead() {
+        const head = await github.getDefaultBranchHead();
+        guard.admitRefs([head.sha]);
+        return head;
+      },
       async listPullsUpdatedSince(since) {
         if (!guard.allowsPullListing(since)) throw outsideWindow(`PRs updated since ${since}`);
-        const pulls = await github.listPullsUpdatedSince(since);
-        guard.admitCandidatePulls(pulls.map((p) => p.number));
-        return pulls;
+        return guard.admitCandidatePulls(await github.listPullsUpdatedSince(since));
       },
       async getPull(number) {
         if (!guard.allowsPull(number)) throw outsideWindow(`PR #${number}`);
         const pull = await github.getPull(number);
+        guard.admitRefs([pull.headSha]);
         guard.admitReferencedThreads(number, extractReferencedThreads([pull.title, pull.body], whitelist.workspaceDomain));
         return pull;
       },
@@ -209,10 +246,24 @@ export function guardPortsForRun(
         if (!guard.allowsPull(number)) throw outsideWindow(`files of PR #${number}`);
         return github.listPullFiles(number);
       },
-      getFileAtRef: (path, ref) => github.getFileAtRef(path, ref),
-      getTree: (ref) => github.getTree(ref),
-      listIssuesAssignedTo: (login) => github.listIssuesAssignedTo(login),
-      getIssue: (number) => github.getIssue(number),
+      async getFileAtRef(path, ref) {
+        if (!guard.allowsRef(ref)) throw outsideWindow(`${path} at ${ref}`);
+        return github.getFileAtRef(path, ref);
+      },
+      async getTree(ref) {
+        if (!guard.allowsRef(ref)) throw outsideWindow(`the tree at ${ref}`);
+        return github.getTree(ref);
+      },
+      async listIssuesAssignedTo(login) {
+        if (!guard.allowsIssueListing(login)) throw outsideWindow(`issues assigned to ${login}`);
+        const listed = await github.listIssuesAssignedTo(login);
+        guard.admitIssues(listed.map((i) => i.number));
+        return listed;
+      },
+      async getIssue(number) {
+        if (!guard.allowsIssue(number)) throw outsideWindow(`issue #${number}`);
+        return github.getIssue(number);
+      },
     },
   };
 }

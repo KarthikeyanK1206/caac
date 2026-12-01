@@ -123,6 +123,10 @@ export function parseFixtureScenario(input: unknown): FixtureScenario {
     }
   }
 
+  for (const key of Object.keys(prFiles)) {
+    if (!prNumbers.has(Number(key))) problems.push(`files/pr-${key}/: no PR fixture has number ${key}`);
+  }
+
   if (problems.length > 0) throw new FixtureScenarioError(problems);
   return {
     slack: { channels, threads },

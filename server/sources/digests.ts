@@ -6,7 +6,9 @@
 // - messageDigests(): ts → digest for a read thread. A deleted message has no entry: a deleted reply is
 //   missing from the read, and a deleted root's placeholder is skipped, so "Deleted in Slack" is derived
 //   from absence either way (X9).
-// - Hunk and line-range digests: content only; callers pair them with the path and index.
+// - Hunk and line-range digests: content only; callers pair them with the path and index. Line ranges
+//   normalize CRLF to LF first, so a checkout's line endings never change a citation digest (like A-7 and
+//   E-9 for messages: the digest depends on the content alone); an empty file has no lines.
 import { isDeletedPlaceholder, normalizeReactions, sha256 } from './fingerprints.ts';
 import type { SlackMessage } from './ports.ts';
 import { compareSlackTs } from './slackTime.ts';
@@ -43,8 +45,10 @@ export function hunkDigest(hunk: string): string {
 
 /** Digest of lines start..end (1-based, inclusive) of a file; null when the range is outside the file. */
 export function lineRangeDigest(content: string, start: number, end: number): string | null {
-  const lines = content.split('\n');
-  if (content.endsWith('\n')) lines.pop();
+  const normalized = content.replace(/\r\n/g, '\n');
+  if (normalized === '') return null;
+  const lines = normalized.split('\n');
+  if (normalized.endsWith('\n')) lines.pop();
   if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start || end > lines.length) return null;
   return sha256(['caac-lines/1', lines.slice(start - 1, end)]);
 }

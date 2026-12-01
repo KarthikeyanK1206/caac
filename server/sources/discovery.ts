@@ -12,12 +12,17 @@
 // - Referenced threads: Slack permalinks in a PR's title and body, allowlisted or not (X-5).
 import { classifySourceError, PAGE_CAP_CODE, slackError, type SourceFailure } from './errors.ts';
 import type { SlackMessage, SlackPort } from './ports.ts';
-import { addDays, compareSlackTs, isoToSlackTs } from './slackTime.ts';
+import { addDays, compareSlackTs, isoToSlackTs, previousSlackTs } from './slackTime.ts';
 
 /** UD-17: thread starts at most 30 days before the window. A larger configured lookback is capped. */
 export const MAX_LOOKBACK_DAYS = 30;
 
-/** A history slice [oldest, latest), as Slack ts. */
+/** The lookback in days, between 0 and MAX_LOOKBACK_DAYS (UD-17). */
+export function clampLookback(lookbackDays: number): number {
+  return Math.max(0, Math.min(lookbackDays, MAX_LOOKBACK_DAYS));
+}
+
+/** A history slice [oldest, latest), as Slack ts. The port's bounds are inclusive, so a read asks for [oldest, latest − 1 µs]. */
 export interface HistorySlice {
   readonly oldest: string;
   readonly latest: string;
@@ -25,7 +30,7 @@ export interface HistorySlice {
 
 /** The start of the history range: `since` minus the lookback (capped at 30 days, UD-17). ISO. */
 export function historyStart(sinceIso: string, lookbackDays: number): string {
-  return addDays(sinceIso, -Math.min(lookbackDays, MAX_LOOKBACK_DAYS));
+  return addDays(sinceIso, -clampLookback(lookbackDays));
 }
 
 /** Fixed slices of `sliceHours` aligned to `startIso`; the last one ends at `endIso`. */
@@ -105,7 +110,7 @@ export async function scanHistory(slack: SlackPort, channelId: string, slices: r
       outcomes.push({ slice, status: 'unread' });
       continue;
     }
-    const range = { oldest: slice.oldest, latest: slice.before ?? slice.latest };
+    const range = { oldest: slice.oldest, latest: previousSlackTs(slice.before ?? slice.latest) };
     let cursor: string | null = null;
     let position: string | null = null;
     for (;;) {
@@ -216,7 +221,7 @@ export function extractReferencedThreads(texts: readonly string[], workspaceDoma
     for (const match of text.matchAll(permalink)) {
       const [, channelId = '', seconds = '', micros = '', query = ''] = match;
       if (!CHANNEL_ID.test(channelId)) continue;
-      const rootTs = /[?&]thread_ts=(\d{10}\.\d{6})(?:&|$)/.exec(query)?.[1] ?? `${seconds}.${micros}`;
+      const rootTs = /[?&]thread_ts=(\d{10}\.\d{6})(?!\d)/.exec(query)?.[1] ?? `${seconds}.${micros}`;
       const key = `${channelId}:${rootTs}`;
       if (seen.has(key)) continue;
       seen.add(key);

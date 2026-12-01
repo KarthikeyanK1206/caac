@@ -37,7 +37,7 @@ async function readAll(port: SlackPort, read: (cursor: string | null) => ReturnT
 
 export function describeSlackPortContract(name: string, make: () => SlackContractSubject | Promise<SlackContractSubject>): void {
   describe(`SlackPort contract: ${name}`, () => {
-    it('history: roots only, newest first, inside [oldest, latest), with well-formed messages and no duplicates across pages', async () => {
+    it('history: roots only, newest first, inside [oldest, latest] (both inclusive), with well-formed messages and no duplicates across pages', async () => {
       const s = await make();
       const messages = await readAll(s.port, (cursor) => s.port.readHistory(s.channel.id, s.channel.range, cursor));
       expect(messages.length).toBeGreaterThanOrEqual(s.channel.minRoots);
@@ -45,17 +45,30 @@ export function describeSlackPortContract(name: string, make: () => SlackContrac
       for (const [i, m] of messages.entries()) {
         expect(m.ts).toMatch(TS);
         expect(m.threadTs === null || m.threadTs === m.ts).toBe(true);
-        expect(m.ts >= s.channel.range.oldest && m.ts < s.channel.range.latest).toBe(true);
+        expect(m.ts >= s.channel.range.oldest && m.ts <= s.channel.range.latest).toBe(true);
         if (i > 0) expect(m.ts < (messages[i - 1]?.ts ?? '')).toBe(true);
         expect(m.replyCount).toBeGreaterThanOrEqual(0);
         if (m.replyCount > 0) expect(m.latestReply ?? '').toMatch(TS);
       }
     });
 
-    it('history: an empty range returns nothing', async () => {
+    it('history: both bounds are inclusive (a one-ts range returns that root); a reversed range is empty', async () => {
       const s = await make();
-      const page = await s.port.readHistory(s.channel.id, { oldest: s.channel.range.oldest, latest: s.channel.range.oldest }, null);
-      expect(page).toEqual({ messages: [], nextCursor: null });
+      const [root] = (await s.port.readHistory(s.channel.id, s.channel.range, null)).messages;
+      if (!root) throw new Error('no root in range');
+      const exact = await s.port.readHistory(s.channel.id, { oldest: root.ts, latest: root.ts }, null);
+      expect(exact.messages.map((m) => m.ts)).toEqual([root.ts]);
+      const reversed = await s.port.readHistory(s.channel.id, { oldest: s.channel.range.latest, latest: s.channel.range.oldest }, null);
+      expect(reversed).toEqual({ messages: [], nextCursor: null });
+    });
+
+    it('thread: a reply ts reads the whole thread, as conversations.replies does', async () => {
+      const s = await make();
+      const whole = await readAll(s.port, (cursor) => s.port.readThread(s.channel.id, s.thread.rootTs, cursor));
+      const reply = whole[1];
+      if (!reply) throw new Error('no reply');
+      const viaReply = await readAll(s.port, (cursor) => s.port.readThread(s.channel.id, reply.ts, cursor));
+      expect(viaReply.map((m) => m.ts)).toEqual(whole.map((m) => m.ts));
     });
 
     it('thread: the root first, then every reply oldest first, consistent with the root counts', async () => {

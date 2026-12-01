@@ -136,7 +136,7 @@ describe('window guard', () => {
     // Only a candidate PR's references count.
     guard.admitReferencedThreads(10, [{ channelId: CH.beta, rootTs: old }]);
     expect(guard.allowsThread(CH.beta, old)).toBe(false);
-    guard.admitCandidatePulls([10]);
+    guard.admitCandidatePulls([{ number: 10, updatedAt: iso(-1 * DAY) }]);
     guard.admitReferencedThreads(10, [
       { channelId: CH.beta, rootTs: old },
       { channelId: CH.closed, rootTs: ts(ROOT.hidden) },
@@ -150,7 +150,10 @@ describe('window guard', () => {
     expect(guard.allowsPullListing(since)).toBe(true);
     expect(guard.allowsPullListing(iso(-15 * DAY))).toBe(false);
     expect(guard.allowsPull(10)).toBe(false);
-    guard.admitCandidatePulls([10, 11]);
+    guard.admitCandidatePulls([
+      { number: 10, updatedAt: iso(-1 * DAY) },
+      { number: 11, updatedAt: iso(-3 * DAY) },
+    ]);
     expect(guard.allowsPull(10)).toBe(true);
     expect(guard.allowsPull(13)).toBe(true);
     expect(guard.allowsPull(12)).toBe(false);
