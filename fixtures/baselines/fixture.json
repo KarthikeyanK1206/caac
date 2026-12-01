@@ -140,7 +140,7 @@
             }
           ],
           "observationKey": "T1",
-          "promptVersion": "[awaits WP3]",
+          "promptVersion": "extract_decisions@1",
           "createdBy": "ai_reread",
           "createdAtOffsetMinutes": -8500
         }

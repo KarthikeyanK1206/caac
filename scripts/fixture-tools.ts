@@ -33,6 +33,7 @@ import {
   judgeLinkInputSchema,
   LLM_TASK_SCHEMAS,
 } from '#shared/llm/schemas.ts';
+import { PROMPT_VERSIONS } from '../server/llm/prompts/index.ts';
 import { requestKey } from '../server/llm/requestKey.ts';
 import { messageDigest as wp1MessageDigest } from '../server/sources/digests.ts';
 import { threadFingerprint as wp1ThreadFingerprint } from '../server/sources/fingerprints.ts';
@@ -321,6 +322,7 @@ function deriveBaseline(s: Scenario): Baseline {
       ...d,
       versions: d.versions.map((v) => ({
         ...v,
+        promptVersion: PROMPT_VERSIONS.extract_decisions,
         evidence: v.evidence.map((e) => {
           const m = t.messages.find((x) => sameRef(x.id, e.message));
           if (!m) throw new Error(`${d.id} v${v.versionNo}: evidence ${e.message.offsetMinutes}.${e.message.seq} isn't in its thread`);

@@ -9,6 +9,7 @@ import { limitsConfigSchema, rulesConfigSchema } from '#shared/config.ts';
 import { fixtureTs } from '#shared/fixtures/time.ts';
 import { messageDigests as wp1MessageDigests } from '../../../server/sources/digests.ts';
 import { threadFingerprint as wp1ThreadFingerprint } from '../../../server/sources/fingerprints.ts';
+import { PROMPT_VERSIONS } from '../../../server/llm/prompts/index.ts';
 import { expandPermalinks } from '../../../server/sources/fixture/world.ts';
 import {
   applyGithubPatch,
@@ -303,7 +304,9 @@ describe('baseline (runbook Part E; A-7)', () => {
     }
   });
 
-  it.todo('[awaits WP3] DEC-1 version 1\'s promptVersion equals WP3\'s extract_decisions prompt version');
+  it('DEC-1 version 1\'s promptVersion is WP3\'s extract_decisions prompt version, so the first catch-up raises no flag (A-7)', () => {
+    for (const d of b.decisions) for (const v of d.versions) expect(v.promptVersion).toBe(PROMPT_VERSIONS.extract_decisions);
+  });
 });
 
 describe('LLM output drafts (fixtures/llm-drafts; plan §13.1 "LLM outputs")', () => {

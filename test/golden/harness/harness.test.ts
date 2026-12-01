@@ -1,8 +1,9 @@
 // The golden harness's own helpers (plan §13.2): the fixture personas, Alex's tasks, the report-keys
-// procedure, and the not-yet-wired factory. The smoke test against a real reset waits for WP4.
+// procedure, and the not-yet-wired factory. The smoke test runs a real reset against WP4's store.
 import { describe, expect, it } from 'vitest';
 import type { RunSnapshot } from '#shared/dto/runs.ts';
 import { fixturePersona, fixturePersonas, loadScenario, studyPersonaId, tasksOf, type RecordedLlmCall } from '../../../scripts/fixture-tools.ts';
+import { harness as commandsHarness, ok } from '../../commands/harness.ts';
 import { createGoldenHarness, HarnessNotWiredError, REPORT_KEYS_VARIANTS, reportKeys, type GoldenHarness, type HarnessOptions } from './index.ts';
 
 const scenario = loadScenario();
@@ -33,7 +34,15 @@ describe('createGoldenHarness', () => {
     await expect(createGoldenHarness()).rejects.toThrow('[awaits WP5]');
   });
 
-  it.todo('[awaits WP4] smoke: reset loads the fixture baseline (two mappings, task links #1 and #2, DEC-1 Confirmed by Priya on version 1) and leaves the ops tables alone');
+  it('smoke: reset loads the fixture baseline (three mappings, task links #1, #2 and #4, DEC-1 Confirmed by Priya on version 1) and leaves the ops tables alone', () => {
+    const h = commandsHarness({ baseline: () => scenario.baseline });
+    expect(ok(h.spend.reserveSpend({ runId: null, purpose: 'explain_impact', model: 'fixture-model-1', maxInputTokens: 10, maxOutputTokens: 10, reservedMaxCost: 0.01 })).reserved).toBe(true);
+    ok(h.admin.reset({ mode: 'fixture', variant: 'none', studyPersonaId: 'alex' }));
+    expect(h.count('component')).toBe(3);
+    expect(h.rows<{ task_id: number }>('SELECT task_id FROM task_component ORDER BY task_id').map((r) => r.task_id)).toEqual([1, 2, 4]);
+    expect(h.row<{ id: string; version: number; human_status: string | null }>('SELECT id, version, human_status FROM decision')).toMatchObject({ id: 'DEC-1', version: 1, human_status: 'confirmed' });
+    expect(h.count('llm_ledger')).toBe(1);
+  });
 });
 
 describe('reportKeys (the "report keys" mode that names the LLM fixtures, plan §13.1)', () => {
