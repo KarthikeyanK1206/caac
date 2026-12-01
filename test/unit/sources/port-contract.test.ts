@@ -10,15 +10,15 @@ describeSlackPortContract('fixture adapter', () => {
   bed.control.clock.advance(60_000);
   bed.control.timeline.editMessage({ channelId: CH.alpha, id: ref(ROOT.recent + 30), text: 'Agreed, edited.' });
   bed.control.timeline.deleteMessage({ channelId: CH.alpha, id: ref(ROOT.lone) });
-  bed.control.timeline.postMessage({ channelId: CH.beta, id: ref(-60), user: 'U0TUSER02', text: 'delete me', threadRoot: ref(ROOT.beta) });
-  bed.control.timeline.deleteMessage({ channelId: CH.beta, id: ref(-60) });
+  bed.control.timeline.postMessage({ channelId: CH.alpha, id: ref(-60), user: 'U0TUSER02', text: 'delete me', threadRoot: ref(ROOT.edited) });
+  bed.control.timeline.deleteMessage({ channelId: CH.alpha, id: ref(-60) });
   return {
     port: bed.slack,
     channel: { id: CH.alpha, name: 'alpha', range: { oldest: ts(-60 * DAY), latest: ts(0) }, minRoots: 5 },
     thread: { rootTs: ts(ROOT.recent), replyCount: 2, reactedTs: ts(ROOT.recent) },
     edited: { rootTs: ts(ROOT.recent), ts: ts(ROOT.recent + 30) },
     deletedLoneRootTs: ts(ROOT.lone),
-    deletedReply: { rootTs: ts(ROOT.beta), replyTs: ts(-60) },
+    deletedReply: { rootTs: ts(ROOT.edited), replyTs: ts(-60) },
     unreadableChannelId: CH.missing,
   };
 });

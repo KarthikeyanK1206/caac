@@ -37,5 +37,5 @@ export function generatePatch(before: string | null, after: string | null): Gene
 
 /** A deterministic 40-hex commit SHA for a synthetic commit described by `parts`. */
 export function syntheticCommitSha(parts: unknown): string {
-  return createHash('sha1').update(canonicalJson(['caac-fixture-commit/1', parts]), 'utf8').digest('hex');
+  return createHash('sha1').update(canonicalJson(['caac-synthetic-commit/1', parts]), 'utf8').digest('hex');
 }

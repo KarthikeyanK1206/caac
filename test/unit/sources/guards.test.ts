@@ -131,7 +131,7 @@ describe('window guard', () => {
 
   it('allows a thread a candidate PR references, only if allowlisted (UD-17)', () => {
     const guard = createWindowGuard(base);
-    const old = ts(-40 * DAY);
+    const old = ts(-50 * DAY);
     expect(guard.allowsThread(CH.beta, old)).toBe(false);
     // Only a candidate PR's references count.
     guard.admitReferencedThreads(10, [{ channelId: CH.beta, rootTs: old }]);
@@ -209,10 +209,10 @@ describe('ports guarded for a run', () => {
     const whitelist = createWhitelist(SOURCES);
     const guard = createWindowGuard({ window: { since, upperBound: START }, lookbackDays: 30, whitelist, knownThreads: [], trackedPrs: [] });
     const ports = guardPortsForRun({ slack: bed.slack, github: bed.github }, guard, whitelist);
-    bed.control.timeline.editPrBody({ number: 10, body: `See ${permalink(CH.beta, ts(-40 * DAY))}` });
+    bed.control.timeline.editPrBody({ number: 10, body: `See ${permalink(CH.beta, ts(-50 * DAY))}` });
     await ports.github.listPullsUpdatedSince(since);
-    expect(guard.allowsThread(CH.beta, ts(-40 * DAY))).toBe(false);
+    expect(guard.allowsThread(CH.beta, ts(-50 * DAY))).toBe(false);
     await ports.github.getPull(10);
-    expect(guard.allowsThread(CH.beta, ts(-40 * DAY))).toBe(true);
+    expect(guard.allowsThread(CH.beta, ts(-50 * DAY))).toBe(true);
   });
 });
