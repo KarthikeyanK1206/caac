@@ -699,7 +699,7 @@ The QA test plan is at `~/.gstack/projects/Final_Project/karthikeyank-unknown-en
 
 ---
 
-## 15. Requirement amendments (UD-8…UD-29; RA is now v1.8)
+## 15. Requirement amendments (UD-8…UD-30; RA is now v1.9)
 
 | UD | Requirement | Change | Decision |
 |---|---|---|---|
@@ -725,6 +725,7 @@ The QA test plan is at `~/.gstack/projects/Final_Project/karthikeyank-unknown-en
 | UD-27 | FR-IE-12 | Two more PR-state labels: "Closed · not merged" for a PR closed without merging and "Merged into <branch> · not main" for a merge into a non-default branch; in both, a cited change is Potentially breaking and an uncited one "Impact uncertain" | round-6 eng D6 (X8, OV6-10) |
 | UD-28 | SM-1, FR-DL-12 | After reading changed evidence, a member may reaffirm Unresolved, Not a decision or Superseded (keeping its DEC-y), as Confirmed is re-confirmed; "Changed since analysis" clears only if the save binds the observation shown | WP0 checkpoint Q1 (§26) |
 | UD-29 | SM-2 | A successful re-judgment that explicitly finds a Suggested link unrelated takes it out of the queue (hidden `not_suggested`, row kept); failed or skipped judgments leave it Suggested; human-confirmed and human-rejected links keep their state | WP0 checkpoint Q2 (§26) |
+| UD-30 | §12 S-5b | 5b's pair is reachable: Alex's order-history task is mapped to `GET /orders`, which T5 and PR-G both name, so stage 6 judges the pair; the default judgment is `unrelated`, and variant 5b overrides it to `implements` | Plan P-2 = A (WP7 draft, approved 2026-12-01) |
 
 ---
 

@@ -111,11 +111,11 @@ Run every step in `#caac-e1` so the scenario channels are never damaged. Record 
 
 ### T5, S-5b: a decision with no explicit PR reference (`#backend-api`)
 1. **Priya** (root):
-   > Decision: every list endpoint returns `created_at` as an ISO 8601 UTC string, for example `2026-11-20T14:05:00Z`.
+   > Decision: every list endpoint, starting with `GET /orders`, returns `created_at` as an ISO 8601 UTC string, for example `2026-11-20T14:05:00Z`.
 2. **Sam** (reply):
    > +1, agreed.
 
-No PR body may mention T5 or its link. The planted error 5b (fixture mode only) links T5 to PR-G, which is wrong.
+No PR body may mention T5 or its link. T5 names the orders list endpoint, so it is checked for Alex's order-history task (issue #4). The planted error 5b (fixture mode only) links T5 to PR-G, which is wrong: PR-G changes how the CSV export shows dates, not what the API returns.
 
 ## Part D. Demo-target GitHub repo (before Increment 2; owner approval first)
 
@@ -131,8 +131,10 @@ No PR body may mention T5 or its link. The planted error 5b (fixture mode only) 
    backend/src/export/ordersCsv.ts
    frontend/src/hooks/useUserProfile.ts
    frontend/src/hooks/useNotificationPreferences.ts
+   frontend/src/hooks/useOrders.ts
    frontend/src/components/ProfileSettings.tsx
    frontend/src/components/NotificationPreferences.tsx
+   frontend/src/components/OrderHistory.tsx
    README.md
    .github/workflows/ci.yml
    ```
@@ -225,7 +227,52 @@ No PR body may mention T5 or its link. The planted error 5b (fixture mode only) 
    }
    ```
 
-   The hooks call the two endpoints; the backend files only need enough code to make each PR's diff realistic. Keep every file small: GitHub can omit the patch for large files (HA-04), and E-8 checks that each demo PR's patch is present and complete.
+   `frontend/src/components/OrderHistory.tsx` (issue #4; it reads the `GET /orders` response through `useOrders`):
+
+   ```tsx
+   import { useOrders } from "../hooks/useOrders";
+
+   export function OrderHistory() {
+     const { data: orders } = useOrders();
+     if (!orders) return <p>Loading…</p>;
+     return (
+       <section>
+         <h2>Order history</h2>
+         <ul>
+           {orders.items.map((order) => (
+             <li key={order.id}>
+               {order.id}: {new Date(order.created_at).toLocaleDateString()}
+             </li>
+           ))}
+         </ul>
+       </section>
+     );
+   }
+   ```
+
+   `frontend/src/hooks/useOrders.ts` (the `GET /orders` hook):
+
+   ```ts
+   import { useEffect, useState } from "react";
+
+   export interface OrderSummary {
+     id: string;
+     total: number;
+     created_at: string;
+   }
+
+   export function useOrders() {
+     const [data, setData] = useState<{ items: OrderSummary[] } | null>(null);
+     useEffect(() => {
+       fetch("/orders")
+         .then((response) => response.json())
+         .then(setData);
+     }, []);
+     return { data };
+   }
+   ```
+
+   The hooks call the three endpoints; the backend files only need enough code to make each PR's diff realistic. Keep every file small: GitHub can omit the patch for large files (HA-04), and E-8 checks that each demo PR's patch is present and complete.
 
 3. **Issues (tasks).** A persona's tasks are the issues assigned to its GitHub login (FR-ID-04).
 
@@ -234,6 +281,7 @@ No PR body may mention T5 or its link. The planted error 5b (fixture mode only) 
    | #1 | Build profile settings component | Alex |
    | #2 | Build notification preferences component | Alex |
    | #3 | Tidy the user serializer | Priya |
+   | #4 | Build order history component | Alex |
 
 4. **Pull requests.** Create them after Part C, so the T1 and T3 links exist. Each PR is its own branch from `main`.
 
@@ -245,7 +293,7 @@ No PR body may mention T5 or its link. The planted error 5b (fixture mode only) 
    | D | `readme-typos` | Sam | Fix typos in README | `README.md` only | short | merged | S-4 noise |
    | E | `ci-cache` | Sam | Cache dependencies in CI | `.github/workflows/ci.yml` only | short | merged | S-4 noise |
    | F | `orders-refactor` | Sam | Refactor order totals calculation | `backend/src/routes/orders.ts` only, no contract change | short | merged | S-4 noise (outside the mapped endpoints) |
-   | G | `orders-export-dates` | Priya | Format order timestamps in the admin export | `backend/src/export/ordersCsv.ts` formats `created_at` as local time, no contract change | `Shows order dates in the admin's local time in the CSV export.` (no thread link, no DEC-n) | open | S-5b's wrong link (fixture variant only) |
+   | G | `orders-export-dates` | Priya | Format order timestamps in the admin export | `backend/src/export/ordersCsv.ts` formats `created_at` as local time and notes that the rows are the `GET /orders` list rows; no contract change | `Shows order dates in the admin's local time in the CSV export, using the same rows as GET /orders.` (no thread link, no DEC-n) | open | S-5b's wrong link (fixture variant only); a candidate PR for issue #4 because it names the orders list endpoint |
 
 5. **Optional day-two steps** (live demo of re-review; design §14 D14): push a whitespace or comment-only commit to PR-A (CAAC must not re-queue the review), then push a commit to PR-A that also renames `avatar_url` (CAAC must show "Updated since your review").
 6. **Token.** Create a fine-grained personal access token limited to this one repo, with read-only Contents, Pull requests, Issues and Metadata, and an expiry date (D12). Store it only as an environment secret.
@@ -260,9 +308,10 @@ These are CAAC's own config and seed data, not Slack or GitHub content.
 - **Baseline seed** (loaded by reset, FR-DM-05, FR-EV-04):
   - Mapping ProfileSettings (`frontend/src/components/ProfileSettings.tsx`) → `GET /users/{id}`, response identifiers `profile`, `useUserProfile`, **verified** by Priya.
   - Mapping NotificationPreferences (`frontend/src/components/NotificationPreferences.tsx`) → `GET /notifications/preferences`, response identifiers `prefs`, `useNotificationPreferences`, **not verified**.
-  - Task links: issue #1 → ProfileSettings; issue #2 → NotificationPreferences.
+  - Mapping OrderHistory (`frontend/src/components/OrderHistory.tsx`) → `GET /orders`, response identifiers `orders`, `useOrders`, **verified** by Priya.
+  - Task links: issue #1 → ProfileSettings; issue #2 → NotificationPreferences; issue #4 → OrderHistory.
   - The T1 decision, verified as **Confirmed** by Priya (S-1's "seeded baseline").
-- **Fixtures (WP7):** one file set per thread and PR above, with the same text, authors (pseudonymized per thread) and structure, timestamps relative to "now" (the fixture adapters rebase them), and the planted variants 5a (T2 read as likely agreed, citing Sam's reply) and 5b (T5 judged as implemented by PR-G).
+- **Fixtures (WP7):** one file set per thread and PR above, with the same text, authors (pseudonymized per thread) and structure, timestamps relative to "now" (the fixture adapters rebase them), and the planted variants 5a (T2 read as likely agreed, citing Sam's reply) and 5b (T5 judged as implemented by PR-G; without the variant the pair is judged unrelated and no link is shown).
 
 ## Part F. Reset and rebuild
 

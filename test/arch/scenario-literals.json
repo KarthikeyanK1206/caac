@@ -6,5 +6,7 @@
   "useUserProfile",
   "useNotificationPreferences",
   "ordersCsv",
-  "caac-e1"
+  "caac-e1",
+  "OrderHistory",
+  "useOrders"
 ]
