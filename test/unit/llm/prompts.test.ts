@@ -1,5 +1,6 @@
 // Prompts with versions (plan §10 step 3): the system prompt frames the data block as untrusted
 // (NFR-SEC-02, PC §4.6); the output limits come from config/rules.json `llmOutput`, their one source.
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { LLM_TASKS } from '#shared/enums.ts';
 import { createPrompts, PROMPT_VERSIONS, retrySystemPrompt } from '../../../server/llm/prompts/index.ts';
@@ -44,6 +45,23 @@ describe('limits come from config/rules.json llmOutput', () => {
   it('explain_impact tells the model not to state a PR state or a classification (W5)', () => {
     expect(prompts.explain_impact.system).toMatch(/PR state/i);
     expect(prompts.explain_impact.system).toMatch(/classification/i);
+  });
+});
+
+describe('each rendered prompt is pinned to its version', () => {
+  // The version is part of requestKey(), so it is what invalidates the cache and renames fixtures.
+  // If this fails, the prompt text or a config/rules.json limit changed: bump the task's version in
+  // server/llm/prompts/index.ts, update the hash here, and regenerate the fixture keys (plan §13.1).
+  const PINNED: Record<string, [version: string, sha256: string]> = {
+    extract_decisions: ['extract_decisions@1', '9d1e6dbca7d37d298c827bdd0682de208bdd0bf375fb933b7806ab9c0dbf98df'],
+    explain_impact: ['explain_impact@1', '68d3105955ead9f03e7a1823a4a7881cb0d7810f19446957cad662f37b4e18fa'],
+    judge_link: ['judge_link@1', 'fcea5e5d1c865ff201973ab39155b74cc5bf9a6bcd5b4338a602b435b24f55d6'],
+    extract_changes: ['extract_changes@1', '1e37d4badc102d5c6844f944c70a549a2d464f8968792e53ce05d9bb3971e0f5'],
+  };
+
+  it.each(LLM_TASKS)('%s', (task) => {
+    const sha = createHash('sha256').update(prompts[task].system).digest('hex');
+    expect([prompts[task].version, sha]).toEqual(PINNED[task]);
   });
 });
 
