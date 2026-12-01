@@ -18,7 +18,7 @@ describe('shell (D7, D9)', () => {
     expect(screen.getByRole('main')).toBeTruthy();
     const live = document.querySelector('[data-live-region]') as HTMLElement;
     expect(live.getAttribute('aria-live')).toBe('polite');
-    expect([...nav.querySelectorAll('a')].map((a) => a.textContent)).toEqual([t('nav.catchup'), t('nav.decisions'), `${t('nav.review_queue')}11`, t('nav.dependencies')]);
+    expect([...nav.querySelectorAll('a')].map((a) => a.textContent)).toEqual([t('nav.catchup'), t('nav.decisions'), `${t('nav.review_queue')} 11`, t('nav.dependencies')]);
   });
 
   it('shows the </> mark and the fixed Lucide nav icons (D7)', async () => {
