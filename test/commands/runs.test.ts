@@ -201,7 +201,7 @@ describe('the saved view (R2-8, V-19, OV-8)', () => {
     ok(finish(h, 1, { view: { cardIds: ['impact:7:cmp-a'], pinnedAssessmentIds: [a.assessmentIds[0]!] } }));
     const view = catchupViewSchema.parse(h.queries.getCatchupView('alex', 101, h.clock.now()));
     expect(view.cards.map((c) => c.cardId)).toEqual(['impact:7:cmp-a']);
-    expect(view.cards[0]!.kind === 'impact' && view.cards[0].impact.assessmentId).toBe(a.assessmentIds[0]);
+    expect(view.cards[0]!.kind === 'impact' && view.cards[0]!.impact.assessmentId).toBe(a.assessmentIds[0]);
   });
 
   it('finishRun for an unknown run → NOT_FOUND; a stale epoch → RESET', () => {

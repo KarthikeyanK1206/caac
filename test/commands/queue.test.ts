@@ -125,7 +125,7 @@ describe('order', () => {
     ok(h.submit({ taskId: 101, assessments: [h.assessment({ prNumber: 8, componentId: 'cmp-a', uncertainReasons: ['uncited_read'], relevance: { label: 'relevance_uncertain', signals: [] } })] }));
     const items = q(h, 'alex', 'needs_review', 'impact').items;
     expect(items.map((i) => i.uncertain)).toEqual([true, false]);
-    expect(items[0]!.type === 'impact' && items[0].item.pr.number).toBe(8);
+    expect(items[0]!.type === 'impact' && items[0]!.item.pr.number).toBe(8);
   });
 
   it('a decision item routes to its thread detail, an impact to its Catch-up card', () => {

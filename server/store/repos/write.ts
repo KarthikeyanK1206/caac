@@ -6,7 +6,8 @@ import type { EvidenceEntry, SavedView, ThreadRef } from '../rows.ts';
 import { TABLE_CLASSES } from '../tableClasses.ts';
 
 type Value = string | number | null;
-type Fields = Readonly<Record<string, Value>>;
+/** Columns to write; an undefined value is left out. */
+type Fields = Readonly<Record<string, Value | undefined>>;
 
 /** Tables whose rows carry `version`. */
 const VERSIONED = new Set(['component', 'decision', 'pr_link', 'review_item', 'catchup_state']);
@@ -84,13 +85,13 @@ export interface WriteRepo {
 
 export function createWriteRepo(db: Db): WriteRepo {
   const insert = (table: string, fields: Fields): number => {
-    const cols = Object.keys(fields);
+    const cols = Object.keys(fields).filter((c) => fields[c] !== undefined);
     const sql = `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`;
     return Number(db.prepare(sql).run(...cols.map((c) => fields[c] ?? null)).lastInsertRowid);
   };
 
   const update = (table: string, where: Fields, fields: Fields): number => {
-    const cols = Object.keys(fields);
+    const cols = Object.keys(fields).filter((c) => fields[c] !== undefined);
     const keys = Object.keys(where);
     // An explicit `version` (the seed loader starting rows at 1) replaces the bump.
     const bump = VERSIONED.has(table) && !cols.includes('version');
