@@ -108,6 +108,8 @@ export interface FakeState {
   scanReveals: DecisionDetail[];
   scanNotices: RunNotice[];
   scanStatus: 'ready' | 'partial' | 'failed';
+  /** Runs stop advancing after this many polls until it is cleared (tests step through snapshots). */
+  pollLimit: number | null;
   unavailableRefs: Set<string>;
   deletedRefs: Set<string>;
   history: HistoryEvent[];
@@ -143,6 +145,7 @@ function seedState(epoch: number, options: FakeOptions, session?: Session): Fake
     scanReveals: [],
     scanNotices: [],
     scanStatus: 'ready',
+    pollLimit: null,
     unavailableRefs: new Set(UNAVAILABLE_REFS.map((r) => encodeEvidenceRef(r))),
     deletedRefs: new Set(),
     history: [],
@@ -545,7 +548,7 @@ export class FakeApi implements Api {
         const run = s().runs.get(params.id);
         if (!run) throw apiError('NOT_FOUND');
         const wasFinal = run.polls >= STAGES_BY_RUN_KIND[run.kind].length;
-        run.polls += 1;
+        if (s().pollLimit === null || run.polls < (s().pollLimit ?? 0)) run.polls += 1;
         const snap = this.snapshot(run);
         if (!wasFinal && snap.status !== 'running') this.finishRun(run, snap);
         return snap;
