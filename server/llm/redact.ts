@@ -27,7 +27,8 @@ const ASSIGNED_SECRET = new RegExp(
 /** Unquoted values that are code or a type, not a secret: `password: string`, `token = cfg.token`. */
 const CODE_VALUE = /^(?:string|number|boolean|null|undefined|true|false|object|any|unknown|never)$|^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/i;
 
-const ENV_LINE = /^([ \t]*(?:export[ \t]+)?[A-Z][A-Z0-9_]*=)(\S.*)$/gm;
+/** An env-file line, also inside a numbered excerpt ("12| ") or a diff hunk ('+', '-', ' '). */
+const ENV_LINE = /^((?:\d+\|[ \t]?)?[+\- ]?[ \t]*(?:export[ \t]+)?[A-Z][A-Z0-9_]*=)(\S.*)$/gm;
 const CARD_CANDIDATE = /(?<![\d.])\d(?:[ -]?\d){12,18}(?![\d.])/g;
 const USER_MENTION = /<@[UW][A-Z0-9]{2,}(?:\|[^>]*)?>/g;
 

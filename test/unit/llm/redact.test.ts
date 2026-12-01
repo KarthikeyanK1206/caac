@@ -55,6 +55,14 @@ describe('redactText masks every planted secret (E-7, NFR-PR-02)', () => {
     expect(redactText(`"x-api-key": "${secret}"`)).toBe(`"x-api-key": "${REDACTED}"`);
   });
 
+  it('masks env-file values inside a numbered excerpt line and a diff line', () => {
+    const secret = join('abc123', 'def456');
+    const key = `STRIPE_${join('KE', 'Y')}`;
+    expect(redactText(`12| ${key}=${secret}`)).toBe(`12| ${key}=${REDACTED}`);
+    expect(redactText(`+${key}=${secret}`)).toBe(`+${key}=${REDACTED}`);
+    expect(redactText(`-  ${key}=${secret}`)).toBe(`-  ${key}=${REDACTED}`);
+  });
+
   it('keeps the words around a masked value', () => {
     const out = redactText(`please rotate ${join('gh', 'p_abcdefghijklmnopqrstuvwxyz0123')} today`);
     expect(out).toBe(`please rotate ${REDACTED} today`);
