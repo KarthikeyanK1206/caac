@@ -156,7 +156,7 @@ describe('OV6-9: a materially newer reading is a Candidate', () => {
     const h = harness();
     const first = h.decision();
     ok(setStatus(h, 'alex', 'not_a_decision'));
-    expect(offered(h)).toEqual([]);
+    expect(offered(h)).toBeNull();
     h.observeThread({ [ROOT]: D(1), [REPLY]: D(2), [REPLY2]: D(3) });
     ok(h.submit({ decisionReadings: [h.reading({ summary: 'A real decision after all' })] }));
     expect(offered(h)).toEqual(['confirmed', 'unresolved', 'not_a_decision']);

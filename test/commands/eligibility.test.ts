@@ -79,7 +79,6 @@ describe('impacts', () => {
     const i = h.row<{ id: number; version: number }>('SELECT * FROM review_item');
     ok(h.human.undo(h.ctx('alex'), { entityType: 'review_item', entityId: String(i.id), expectedVersion: i.version }));
     expect(h.row<{ state: string }>('SELECT state FROM review_item').state).toBe('needs_review');
-    // Now undo the undo's target's predecessor? Nothing left: confirm was undone. Resolve again is refused:
     expect(failure(act(h, 'confirm')).code).toBe('EVIDENCE_UNAVAILABLE');
   });
 
@@ -142,7 +141,7 @@ describe('links and decisions', () => {
     h.clock.advance(1);
     ok(h.pipeline.installObservation({ subject: { kind: 'slack_thread', id: `${CH}:${ROOT}` }, epoch: h.epoch(), outcome: { kind: 'failed', code: 'channel_not_found' } }));
     const d = h.row<{ current_version_id: number; version: number }>('SELECT * FROM decision');
-    const r = h.human.setDecisionStatus(h.ctx('alex'), { decisionId: 'DEC-1', versionId: d.current_version_id, observationId: ids(h).threadObservationId, status: 'confirmed', supersededBy: null, expectedVersion: d.version });
+    const r = h.human.setDecisionStatus(h.ctx('alex'), { decisionId: 'DEC-1', versionId: d.current_version_id, observationId: h.row<{ id: number }>("SELECT id FROM source_observation WHERE subject_kind = 'slack_thread'").id, status: 'confirmed', supersededBy: null, expectedVersion: d.version });
     expect(failure(r).code).toBe('EVIDENCE_UNAVAILABLE');
     expect(h.queries.getDecisionDetail('alex', 'DEC-1', h.clock.now())!.allowedActions.find((a) => a.action === 'set_status')).toMatchObject({ enabled: false, reason: 'evidence_unavailable' });
     expect(D(1)).toHaveLength(64);

@@ -92,20 +92,20 @@ describe('reset (design §9 item 5, INV-18)', () => {
     ],
   });
 
-  it('clears the app tables, loads the baseline and increments the epoch in one transaction; ops tables survive', () => {
+  it('clears the app tables, loads the baseline and increments the epoch in one transaction; ops tables survive (app_setting holds the new epoch, mode and variant)', () => {
     const h = harness({ baseline: () => baseline() });
     h.clock.set(RESET_AT);
     h.mapping('cmp-x', [999]);
     ok(h.spend.reserveSpend(attempt(0.01)));
     ok(h.human.recordStudyEvent({ ...h.ctx('alex'), sessionId: 's1' }, { event: 'task_started', subjectIds: ['101'] }));
     ok(h.pipeline.beginRun({ runId: RUN(1), personaId: 'alex', taskId: 101, kind: 'catchup', windowKind: 'automatic', customSince: null, upperBound: RESET_AT, epoch: h.epoch(), mode: 'fixture', variant: 'none' }));
-    const opsBefore = Object.entries(TABLE_CLASSES).filter(([, c]) => c === 'ops').map(([t]) => [t, h.count(t)]);
+    const opsBefore = Object.entries(TABLE_CLASSES).filter(([t, c]) => c === 'ops' && t !== 'app_setting').map(([t]) => [t, h.count(t)]);
     const r = ok(h.admin.reset({ mode: 'fixture', variant: '5a', studyPersonaId: 'alex' }));
     expect(r.epoch).toBe(1);
     expect(h.onReset).toHaveBeenCalledWith(1);
     expect(h.count('component', "id = 'cmp-x'")).toBe(0);
     expect(h.count('audit_event')).toBe(0);
-    expect(Object.entries(TABLE_CLASSES).filter(([, c]) => c === 'ops').map(([t]) => [t, h.count(t)])).toEqual(opsBefore);
+    expect(Object.entries(TABLE_CLASSES).filter(([t, c]) => c === 'ops' && t !== 'app_setting').map(([t]) => [t, h.count(t)])).toEqual(opsBefore);
     expect(h.row<{ status: string }>('SELECT status FROM catchup_run').status).toBe('aborted');
     expect(h.queries.getSettings()).toEqual({ mode: 'fixture', variant: '5a', epoch: 1, studyPersonaId: 'alex' });
     const comp = h.queries.getTaskContext(101).components[0]!;
