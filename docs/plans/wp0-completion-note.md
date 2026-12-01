@@ -173,3 +173,20 @@ When you approve WP0:
 3. Start the lanes.
 
 E-1 needs the Slack sandbox (runbook Part A), and E-6 needs P-3 and a deploy go-ahead.
+
+## 6. Contract changes accepted during the lanes (2026-12-01)
+
+The integration owner accepted these from WP4's contract change requests and the WP2 review. All are additive except item 8, a nullability change. WP4 (`07ca5b0`, merged as `1d412d3`) implements and tests them; `test/commands/ccr.test.ts` covers CCR-2 to CCR-6.
+
+| # | Change | Where | Why |
+|---|---|---|---|
+| CCR-1 | `Store` carries `env: StoreEnv` (limits, roster, sources, display lookups, baseline loader, reset hook) | `server/store/db.ts`, `env.ts` | Commands and queries need config and display data and may not import the composition root |
+| CCR-2 | `FinishRunInput.partialReasons`; the saved view keeps them, and the catch-up view's Partial notice lists each reason once | `server/commands/pipeline-api.ts`, `store/rows.ts` (`SavedView`) | DR3-3's banner needs the reasons; `finishRun` didn't receive them |
+| CCR-3 | `LinkJudgment` scored outcomes carry `agreement` and `signalsDisagree`. New migration `002_link_signals_disagree.sql` adds `pr_link.signals_disagree` and `ai_signals_disagree` | `pipeline-api.ts`, `server/store/migrations/` | "E with S = unrelated" (High with "signals disagree", V12) couldn't be derived from the stored columns. `001_init.sql` stays untouched; the migration number is the new `user_version` |
+| CCR-4 | `Queries.getHistory(personaId, entity \| null)` and the `HistoryEvent` type export. A personal review item's events go only to its owner | `server/queries/api.ts`, `shared/dto/history.ts` | `GET /api/history` (D10, V-21) had no query behind it |
+| CCR-5 | `AssessmentSuggestion.uncertainReads`, stored in `assessment.uncertain_reads_json` (column already in 001); `UncertainRead` type export | `pipeline-api.ts`, `shared/dto/cards.ts` | The card shows reads on another receiver or in comments or strings beside "Impact uncertain" |
+| CCR-6 | `LinkJudgment` carries `decisionVersionId`, `threadObservationNo`, `prObservationNo`; a batch whose judged version or observations moved on is discarded (`observation_moved`) | `pipeline-api.ts` | A judgment must bind to what the judge read (OV-7 style compare-and-swap), or a stale score could land on a newer decision version |
+| 7 | `queries/present.ts` takes classification, link headline and PR-state labels from WP2's `rules/classification.ts`, `headline.ts` and `prLabels.ts`, not local copies | `server/queries/present.ts` | One implementation for cards, links and the API (INV-26) |
+| 8 | `impactCard.impact.certainty` is nullable: `null` for Non-breaking (PC §4.5; WP2's `classify`) | `shared/dto/cards.ts` | The card has no certainty label for a positive Non-breaking finding |
+
+Still open for the owner (WP2 held items 2 and 3): whether a removed endpoint or changed method may be Breaking, and whether a type change or required → optional change shows as Potentially breaking instead of Unknown.
