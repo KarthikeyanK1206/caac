@@ -12,7 +12,10 @@ const needs = (kind: Change['kind']) => ({ old: kind !== 'added_field', new: kin
 export function checkExtractChanges(input: LlmInput<'extract_changes'>, output: Output) {
   const hunks = new Map(input.hunks.map((h) => [h.hunk_id, h.lines]));
   const notes: ValidationIssue[] = [];
-  const onLine = (lines: readonly string[], sign: '+' | '-', text: string) => lines.some((l) => l.startsWith(sign) && l.slice(1).includes(text));
+  // A blank value would be "included" in every line, so it never counts as found (the frozen schema
+  // allows empty strings).
+  const onLine = (lines: readonly string[], sign: '+' | '-', text: string) =>
+    text.trim().length > 0 && lines.some((l) => l.startsWith(sign) && l.slice(1).includes(text.trim()));
 
   const changes = output.changes.filter((c) => {
     const lines = hunks.get(c.hunk_id);

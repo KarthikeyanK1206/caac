@@ -94,14 +94,22 @@ const isAbbreviation = (token: string) => token.includes('.') && token.split('.'
 
 export function identifierTokens(text: string): string[] {
   const tokens = new Set<string>();
-  for (const m of text.matchAll(CODE_SPAN)) tokens.add(m[1]!.trim());
+  // A code span may join separate input facts (`GET /accounts/{id}`): each whitespace-separated part
+  // must appear in the input, not the span as a whole.
+  for (const m of text.matchAll(CODE_SPAN)) for (const part of m[1]!.split(/\s+/)) tokens.add(part);
   for (const re of IDENTIFIER_PATTERNS) for (const m of text.matchAll(re)) tokens.add(m[0]);
   return [...tokens].filter((t) => t.length > 0 && !NOT_IDENTIFIERS.has(t) && !isAbbreviation(t));
 }
 
 /** Sentences: text split after . ! or ? followed by whitespace, so dots inside identifiers don't count. */
+const ABBREVIATIONS = /\b(e\.g|i\.e|etc|vs)\./gi;
+
 export function sentenceCount(text: string): number {
-  return text.trim().split(/(?<=[.!?])\s+/).filter((s) => s.length > 0).length;
+  return text
+    .replace(ABBREVIATIONS, '$1')
+    .trim()
+    .split(/(?<=[.!?])\s+/)
+    .filter((s) => s.length > 0).length;
 }
 
 // ── W5: an explanation never states the PR state or the classification ─────────────────────────

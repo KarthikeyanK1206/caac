@@ -93,6 +93,10 @@ describe('redactText keeps identifiers and ordinary code (E-7: "api_key field na
     'Order 4111 shipped',
     'ts 1700000000.000100',
     'see PR #42 and DEC-3',
+    // #8 (review): prose after a secret-ish name is not a secret value
+    'api_key: rename accountId to accountKey',
+    'token: rotate weekly',
+    'password = required',
   ])('%s', (text) => {
     expect(redactText(text)).toBe(text);
   });

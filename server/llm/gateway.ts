@@ -128,14 +128,38 @@ export function prepareRequest<T extends LlmTask>(built: BuiltInput<T>, setup: {
 
 /** Message framing allowance on top of the byte counts. */
 const FRAMING_TOKENS = 64;
+/** Typical bytes per token for English and code; sets the byte budget an input may use (review #1). */
+const BYTES_PER_TOKEN = 4;
 
 /**
- * An upper bound on input tokens: a byte-level BPE token covers at least one byte, so tokens ≤ bytes.
- * The response schema is counted twice because providers render it in their own form.
+ * A guaranteed upper bound on input tokens: a byte-level BPE token covers at least one byte, so
+ * tokens ≤ bytes. The response schema is counted twice because providers render it in their own form.
+ * It sizes the worst-case reservation (so settlement never exceeds it); the size limit itself is a
+ * byte budget of maxInputTokens × BYTES_PER_TOKEN.
  */
 function inputTokenBound(system: string, input: unknown, schema: unknown): number {
   const bytes = (s: string) => Buffer.byteLength(s, 'utf8');
   return bytes(system) + bytes(canonicalJson(input)) + 2 * bytes(JSON.stringify(schema)) + FRAMING_TOKENS;
+}
+
+/** Rejects as soon as `signal` aborts, so a stalled provider can't hold a concurrency slot (review #3). */
+function raceAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return promise;
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new Error('aborted by the caller'));
+    if (signal.aborted) return onAbort();
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
 }
 
 type Attempt =
@@ -148,7 +172,11 @@ export function createLlmGateway(config: GatewayConfig): LlmGateway {
   const prompts = createPrompts(config.rules.llmOutput);
   const limiter = createLimiter(config.limits.concurrency.llm);
   const cache = new Map<string, { readonly output: unknown; readonly notes: readonly ValidationIssue[] }>();
+  /** ≤ 0 disables the cache (review #9). */
   const cacheEntries = config.cacheEntries ?? 500;
+  /** Bumped by clearCache(): a call that started before it never writes into the cache (review #4). */
+  let cacheEpoch = 0;
+  const inFlight = new Map<string, Promise<LlmCallResult<LlmTask>>>();
   const log = config.log ?? (() => {});
   const { maxInputTokens, maxOutputTokens: maxOutputByTask, pricePerMillionTokens: price } = config.limits.llm;
   const cost = (inputTokens: number, outputTokens: number) => (inputTokens * price.input + outputTokens * price.output) / 1_000_000;
@@ -166,7 +194,8 @@ export function createLlmGateway(config: GatewayConfig): LlmGateway {
       record('aborted');
       return { kind: 'failed', reason: 'aborted', called: false };
     }
-    if (inputTokenBound(system, prepared.input, schema) > maxInputTokens) {
+    const inputBound = inputTokenBound(system, prepared.input, schema);
+    if (inputBound > maxInputTokens * BYTES_PER_TOKEN) {
       record('input_too_large');
       return { kind: 'failed', reason: 'input_too_large', called: false };
     }
@@ -179,13 +208,15 @@ export function createLlmGateway(config: GatewayConfig): LlmGateway {
       return { kind: 'failed', reason: 'aborted', called: false };
     }
     try {
+      // Worst case: the configured maximum, or this attempt's guaranteed bound if that is larger.
+      const reservedInputTokens = Math.max(maxInputTokens, inputBound);
       const reservation = config.spend.reserveSpend({
         runId: options.runId,
         purpose: task,
         model: prepared.model,
-        maxInputTokens,
+        maxInputTokens: reservedInputTokens,
         maxOutputTokens,
-        reservedMaxCost: cost(maxInputTokens, maxOutputTokens),
+        reservedMaxCost: cost(reservedInputTokens, maxOutputTokens),
       });
       if (!reservation.ok) {
         record('spend_error', { codes: [reservation.code] });
@@ -208,7 +239,7 @@ export function createLlmGateway(config: GatewayConfig): LlmGateway {
       const started = performance.now();
       let response: LlmResponse;
       try {
-        response = await config.provider.complete({
+        const dispatched = config.provider.complete({
           task,
           requestKey: key,
           promptVersion: prepared.promptVersion,
@@ -219,10 +250,12 @@ export function createLlmGateway(config: GatewayConfig): LlmGateway {
           maxOutputTokens,
           signal: options.signal ?? new AbortController().signal,
         });
+        response = await raceAbort(dispatched, options.signal);
       } catch (error) {
         const latencyMs = Math.round(performance.now() - started);
         const providerError = error instanceof LlmProviderError ? error : null;
-        // Unknown errors are treated as dispatched: the reservation stays counted (V-23).
+        // Unknown errors, and an abort while waiting, are treated as dispatched: the reservation stays
+        // counted (V-23), and a late answer is ignored.
         const codes = providerError && !providerError.dispatched ? settle({ inputTokens: 0, outputTokens: 0 }, latencyMs, 'error') : [];
         if (options.signal?.aborted) {
           record('aborted', { ledgerId, latencyMs, codes });
@@ -270,26 +303,62 @@ export function createLlmGateway(config: GatewayConfig): LlmGateway {
       return ok(hit.output, hit.notes, true, 0);
     }
 
+    // Review #5: a concurrent call with the same key shares the one in flight (one reservation, one
+    // dispatch). If that one was aborted by its own caller, this caller runs its own.
+    const shared = inFlight.get(key) as Promise<LlmCallResult<T>> | undefined;
+    if (shared) {
+      const result = await shared;
+      if (result.status === 'failed' && result.reason === 'aborted' && !options.signal?.aborted) return call(built, options);
+      return result.status === 'ok' ? { ...result, output: structuredClone(result.output) } : result;
+    }
+    const running = run(prepared, options, ok);
+    inFlight.set(key, running);
+    try {
+      return await running;
+    } finally {
+      if (inFlight.get(key) === running) inFlight.delete(key);
+    }
+  }
+
+  async function run<T extends LlmTask>(
+    prepared: PreparedRequest<T>,
+    options: CallOptions,
+    ok: (output: unknown, notes: readonly ValidationIssue[], cached: boolean, attempts: number) => LlmCallResult<T>,
+  ): Promise<LlmCallResult<T>> {
+    const key = prepared.requestKey;
+    const epoch = cacheEpoch;
     let system = prepared.system;
     let errors: readonly ValidationIssue[] = [];
     let calls = 0;
+    const codes = () => [...new Set(errors.map((e) => e.code))];
     for (let attempt = 1; attempt <= 2; attempt++) {
       const result = await attemptOnce(prepared, system, attempt, options);
       if (result.kind === 'budget') return { status: 'budget_paused', requestKey: key, attempts: calls };
       if (result.kind === 'failed') {
-        return { status: 'failed', reason: result.reason, errorCodes: [], requestKey: key, attempts: calls + (result.called ? 1 : 0) };
+        // Review #7: keep the first attempt's validation codes when the retry fails another way.
+        return { status: 'failed', reason: result.reason, errorCodes: codes(), requestKey: key, attempts: calls + (result.called ? 1 : 0) };
       }
       calls++;
       if (result.kind === 'valid') {
-        if (cache.size >= cacheEntries) cache.delete(cache.keys().next().value as string);
-        cache.set(key, { output: structuredClone(result.output), notes: result.notes });
+        // Review #4: a reset (clearCache) or an abort during the call makes its output stale.
+        if (epoch !== cacheEpoch || options.signal?.aborted) return { status: 'failed', reason: 'aborted', errorCodes: [], requestKey: key, attempts: calls };
+        if (cacheEntries > 0) {
+          if (cache.size >= cacheEntries) cache.delete(cache.keys().next().value as string);
+          cache.set(key, { output: structuredClone(result.output), notes: result.notes });
+        }
         return ok(result.output, result.notes, false, calls);
       }
       errors = result.errors;
       system = retrySystemPrompt(prepared.system, errors);
     }
-    return { status: 'failed', reason: 'invalid_output', errorCodes: [...new Set(errors.map((e) => e.code))], requestKey: key, attempts: calls };
+    return { status: 'failed', reason: 'invalid_output', errorCodes: codes(), requestKey: key, attempts: calls };
   }
 
-  return { prompts, prepare, call, clearCache: () => cache.clear() };
+  const clearCache = () => {
+    cacheEpoch++;
+    cache.clear();
+    inFlight.clear();
+  };
+
+  return { prompts, prepare, call, clearCache };
 }

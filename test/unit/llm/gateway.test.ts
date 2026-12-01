@@ -2,14 +2,16 @@
 // validate → one retry with the errors appended (a separate reservation) → settleSpend → a result or
 // failed. Plus redaction and pseudonyms on what is sent, the concurrency limit, and logs without
 // prompt content.
+import { Buffer } from 'node:buffer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { strictJsonSchema, type LlmOutput } from '#shared/llm/schemas.ts';
 import { createLlmGateway, type GatewayConfig, type LlmLogEvent } from '../../../server/llm/gateway.ts';
+import { buildExplainImpactInput } from '../../../server/llm/inputs/explainImpact.ts';
 import { buildExtractDecisionsInput } from '../../../server/llm/inputs/extractDecisions.ts';
 import { createFakeProvider, type FakeStep } from '../../../server/llm/providers/fake.ts';
 import { LlmProviderError } from '../../../server/llm/providers/provider.ts';
 import { requestKey } from '../../../server/llm/requestKey.ts';
-import { createFakeLedger, hesitantThread, loadLimits, loadRules, USER_IDS, worstCase } from './helpers.ts';
+import { agreedThread, createFakeLedger, hesitantThread, loadLimits, loadRules, USER_IDS, worstCase } from './helpers.ts';
 
 const rules = loadRules();
 const limits = loadLimits();
@@ -290,5 +292,83 @@ describe('logs carry IDs and counts only (design §11; WP3 acceptance)', () => {
       [2, 'ok'],
     ]);
     expect(attempts[0]?.event === 'llm.attempt' && attempts[0].codes).toContain('unknown_id');
+  });
+});
+
+// ── Regression tests for the independent review of wp3-llm ────────────────────────────────────────
+describe('review fixes', () => {
+  const explainOutput: LlmOutput<'explain_impact'> = { explanation: 'The component reads the renamed field.', next_actions: [], cited_ids: ['c1'] };
+
+  it('#1 a realistically sized explain_impact (3 excerpts of ±10 lines) is sent, and its reservation covers the byte bound', async () => {
+    const file = Array.from({ length: 300 }, (_, i) => `    const value${i} = account.profileSettings.someLongerFieldName${i} ?? fallbackValue;`).join('\n');
+    const built = buildExplainImpactInput(
+      {
+        endpoint: { method: 'GET', path: '/accounts/{id}' },
+        component: { name: 'AccountPanel' },
+        pr: { number: 12, title: 'Rename fields in the account response' },
+        changedElements: [{ ref: 'ce:0', kind: 'renamed_field', old: 'fullName', new: 'displayLabel' }],
+        citations: [40, 120, 240].map((line, i) => ({ ref: `cit:${i}`, path: 'web/src/AccountPanel.tsx', startLine: line, endLine: line, content: file })),
+        uncertainReads: [],
+      },
+      { excerptContextLines: rules.citations.excerptContextLines },
+    );
+    const { gateway, ledger } = setup([{ output: explainOutput, usage: { inputTokens: 1, outputTokens: 1 } }]);
+    const result = await gateway.call(built, run);
+    expect(result.status).toBe('ok');
+    const prepared = gateway.prepare(built);
+    const bytes = Buffer.byteLength(prepared.system) + Buffer.byteLength(JSON.stringify(prepared.input));
+    expect(bytes).toBeGreaterThan(limits.llm.maxInputTokens); // the old one-token-per-byte cap refused this
+    expect(ledger.rows[0]!.input.maxInputTokens).toBeGreaterThanOrEqual(bytes);
+    expect(ledger.violations).toEqual([]);
+  });
+
+  it('#3 an abort while the provider never answers ends the call, frees the slot and leaves the reservation counted', async () => {
+    const one = loadLimits((l) => ({ ...l, concurrency: { ...l.concurrency, llm: 1 } }));
+    const { gateway, ledger } = setup([{ crash: true }, ok(VALID)], { limits: one });
+    const controller = new AbortController();
+    const stalled = gateway.call(buildExtractDecisionsInput(hesitantThread()), { ...run, signal: controller.signal });
+    await new Promise((resolve) => setImmediate(resolve));
+    controller.abort();
+    const result = await stalled;
+    expect(result.status === 'failed' && result.reason).toBe('aborted');
+    expect(ledger.rows[0]?.state).toBe('reserved');
+    const other = await gateway.call(buildExtractDecisionsInput(agreedThread()), run);
+    expect(other.status).not.toBe('failed');
+  });
+
+  it('#4 a call in flight across clearCache() never fills the cache with its pre-reset output', async () => {
+    const { gateway, provider } = setup(() => ({ output: VALID, delayMs: 20 }));
+    const built = buildExtractDecisionsInput(hesitantThread());
+    const inFlight = gateway.call(built, run);
+    await new Promise((resolve) => setImmediate(resolve));
+    gateway.clearCache();
+    const result = await inFlight;
+    expect(result.status === 'failed' && result.reason).toBe('aborted');
+    const after = await gateway.call(built, run);
+    expect(after.status === 'ok' && after.cached).toBe(false);
+    expect(provider.requests).toHaveLength(2);
+  });
+
+  it('#5 concurrent calls with the same request key share one reservation and one dispatch', async () => {
+    const { gateway, provider, ledger } = setup(() => ({ output: VALID, delayMs: 5 }));
+    const [a, b] = await Promise.all([gateway.call(buildExtractDecisionsInput(hesitantThread()), run), gateway.call(buildExtractDecisionsInput(hesitantThread()), run)]);
+    expect([a.status, b.status]).toEqual(['ok', 'ok']);
+    expect(provider.requests).toHaveLength(1);
+    expect(ledger.rows).toHaveLength(1);
+  });
+
+  it('#7 a failure on the retry keeps the first attempt’s validation codes', async () => {
+    const { gateway } = setup([ok(FORGED), { error: new LlmProviderError('timeout', true) }]);
+    const result = await gateway.call(buildExtractDecisionsInput(hesitantThread()), run);
+    expect(result.status === 'failed' && result.reason).toBe('timeout');
+    expect(result.status === 'failed' && result.errorCodes).toContain('unknown_id');
+  });
+
+  it('#9 cacheEntries: 0 disables the cache', async () => {
+    const { gateway, provider } = setup([ok(VALID), ok(VALID)], { cacheEntries: 0 });
+    const built = buildExtractDecisionsInput(hesitantThread());
+    await gateway.call(built, run);
+    await gateway.call(built, run);
+    expect(provider.requests).toHaveLength(2);
   });
 });

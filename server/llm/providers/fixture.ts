@@ -83,6 +83,8 @@ export interface FixtureFault {
 export interface FixtureCall {
   readonly task: LlmTask;
   readonly requestKey: string;
+  /** The request's signal, so a barrier can give up when the call is aborted. */
+  readonly signal: AbortSignal;
 }
 
 export interface FixtureProviderOptions {
@@ -120,7 +122,7 @@ export function createFixtureProvider(options: FixtureProviderOptions): FixtureP
     misses: () => [...misses],
     async complete(request) {
       const started = performance.now();
-      const fault = await options.onCall?.({ task: request.task, requestKey: request.requestKey });
+      const fault = await options.onCall?.({ task: request.task, requestKey: request.requestKey, signal: request.signal });
       if (fault) throw new LlmProviderError(fault.kind, FAULT_DISPATCHED[fault.kind], `injected fixture fault ${fault.code}`);
       try {
         await delay(options.latencyMs, request.signal);

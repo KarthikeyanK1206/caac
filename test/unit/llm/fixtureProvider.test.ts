@@ -138,7 +138,20 @@ describe('fixture-control hook (faults, barriers, call counts)', () => {
     const { gateway } = setup({ onCall: (c) => void calls.push(c) });
     await gateway.call(hesitant(), run);
     await gateway.call(hesitant(), run); // cached: no provider call
-    expect(calls).toEqual([{ task: 'extract_decisions', requestKey: gateway.prepare(hesitant()).requestKey }]);
+    expect(calls).toEqual([expect.objectContaining({ task: 'extract_decisions', requestKey: gateway.prepare(hesitant()).requestKey })]);
+  });
+
+  it('#3 (review) the hook receives the request signal, and an abort ends a call held at a barrier that never opens', async () => {
+    let seen: unknown;
+    const { gateway, ledger } = setup({ onCall: (c) => ((seen = (c as { signal?: unknown }).signal), new Promise<void>(() => {})) });
+    const controller = new AbortController();
+    const pending = gateway.call(hesitant(), { ...run, signal: controller.signal });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(seen).toBe(controller.signal);
+    controller.abort();
+    const result = await pending;
+    expect(result.status === 'failed' && result.reason).toBe('aborted');
+    expect(ledger.rows[0]?.state).toBe('reserved');
   });
 
   it.each([

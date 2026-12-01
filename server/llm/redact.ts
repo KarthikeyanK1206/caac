@@ -49,7 +49,9 @@ function maskAssigned(_match: string, name: string, value: string, call: string 
   if (call) return `${name}${value}(`; // a function call: code, not a secret
   const quote = value[0];
   if (quote === '"' || quote === "'" || quote === '`') return `${name}${quote}${REDACTED}${quote}`;
-  return CODE_VALUE.test(value) ? `${name}${value}` : `${name}${REDACTED}`;
+  // An unquoted value is masked only when it is secret-shaped (a digit or a symbol in it): a plain word
+  // after "api_key:" or "token:" is prose ("token: rotate weekly"), not a secret.
+  return CODE_VALUE.test(value) || /^[A-Za-z]+$/.test(value) ? `${name}${value}` : `${name}${REDACTED}`;
 }
 
 export function redactText(text: string): string {
