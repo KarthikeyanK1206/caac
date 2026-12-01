@@ -153,8 +153,16 @@ export function deriveDecision(ctx: DeriveContext, decision: DecisionRow): Decis
     availability,
     evidenceState: evidenceStateOf(availability, changedSinceAnalysis),
     undo,
-    allowedActions: (viewer) =>
-      rules.allowedActions({ itemType: 'decision', state: sm, availability, flags: { materialPending, changedSinceAnalysis, undo: undoFor(undo, viewer) } }),
+    allowedActions: (viewer) => {
+      const flags = { materialPending, changedSinceAnalysis, undo: undoFor(undo, viewer) };
+      const actions = rules.allowedActions({ itemType: 'decision', state: sm, availability, flags });
+      // While a materially newer reading makes the decision a Candidate, the person's own status still
+      // stands on its version and stays undoable: Undo follows the stored status (D10, V-21).
+      if (sm === 'candidate' && decision.humanStatus !== null && !actions.some((a) => a.action === 'undo')) {
+        actions.push(...rules.allowedActions({ itemType: 'decision', state: decision.humanStatus, availability, flags }).filter((a) => a.action === 'undo'));
+      }
+      return actions;
+    },
   };
 }
 

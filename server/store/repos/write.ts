@@ -68,6 +68,8 @@ export interface WriteRepo {
 
   insertRun(fields: Fields): void;
   updateRun(id: string, fields: Fields): void;
+  /** Reset: runs still running end as aborted (ops table; design §9 item 5). */
+  abortRunningRuns(at: string): void;
 
   insertAudit(row: { at: string; actor: string; entityType: string; entityId: string; action: string; before: unknown; after: unknown; undoesEventId: number | null }): number;
 
@@ -178,6 +180,7 @@ export function createWriteRepo(db: Db): WriteRepo {
 
     insertRun: (fields) => void insert('catchup_run', fields),
     updateRun: (id, fields) => void update('catchup_run', { id }, fields),
+    abortRunningRuns: (at) => void db.prepare("UPDATE catchup_run SET status = 'aborted', finished_at = ? WHERE status = 'running'").run(at),
 
     insertAudit: (r) =>
       insert('audit_event', {

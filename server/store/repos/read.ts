@@ -11,6 +11,7 @@ import {
   toComponent,
   toDecision,
   toEndpoint,
+  toLedger,
   toLink,
   toObservation,
   toReviewItem,
@@ -22,6 +23,7 @@ import {
   type ComponentRow,
   type DecisionRow,
   type EndpointRow,
+  type LedgerRow,
   type LinkRow,
   type ObservationRow,
   type ReviewItemRow,
@@ -100,6 +102,7 @@ export interface ReadRepo {
   countAudit(): number;
 
   spendForDay(day: string): { settledUsd: number; reservedUsd: number };
+  getLedger(id: number): LedgerRow | null;
 }
 
 export function createReadRepo(db: Db): ReadRepo {
@@ -234,6 +237,7 @@ export function createReadRepo(db: Db): ReadRepo {
     },
     countAudit: () => db.prepare('SELECT COUNT(*) FROM audit_event').pluck().get() as number,
 
+    getLedger: (id) => one('SELECT * FROM llm_ledger WHERE id = ?', toLedger, id),
     spendForDay(day) {
       const row = db
         .prepare(
