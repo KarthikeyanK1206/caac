@@ -15,7 +15,7 @@ describe('Enter (W1)', () => {
     await userEvent.type(code, 'good-code');
     await userEvent.click(screen.getByRole('button', { name: t('enter.continue') }));
     expect(await screen.findByRole('heading', { name: t('enter.choose_persona') })).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: /^Pat/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Pat/ }));
     expect(await screen.findByRole('navigation')).toBeTruthy();
     expect(await screen.findByText(/^Pick one of your tasks/)).toBeTruthy();
     expect(fake.callsTo('selectPersona')).toEqual([{ body: { personaId: 'pat' } }]);
@@ -32,8 +32,8 @@ describe('Enter (W1)', () => {
     const fake = new FakeApi({ signedIn: true, studyPersonaId: 'jordan' });
     renderApp(fake, '/catchup');
     await screen.findByRole('heading', { name: t('enter.choose_persona') });
+    expect(await screen.findByText(t('session.persona_locked'))).toBeTruthy(); // the roster loads after the heading
     expect(screen.queryByRole('button', { name: /^Pat/ })).toBeNull();
-    expect(screen.getByText(t('session.persona_locked'))).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: t('enter.continue') }));
     await screen.findByRole('navigation');
     expect(fake.callsTo('selectPersona')).toEqual([{ body: { personaId: 'jordan' } }]);
@@ -45,6 +45,7 @@ describe('Header persona chip (D10)', () => {
     const fake = new FakeApi({ personaId: 'pat' });
     renderApp(fake, '/catchup');
     const select = await screen.findByRole('combobox', { name: t('enter.choose_persona') });
+    await waitFor(() => expect(within(select).getAllByRole('option').length).toBeGreaterThan(1)); // the roster loads after the chip
     await userEvent.selectOptions(select, 'jordan');
     await waitFor(() => expect(fake.callsTo('selectPersona')).toEqual([{ body: { personaId: 'jordan' } }]));
   });
@@ -65,7 +66,7 @@ describe('Reset (design §13.3 "Any save")', () => {
     renderApp(fake, '/catchup?task=1');
     expect(await screen.findByRole('heading', { name: t('session.reset') })).toBeTruthy();
     expect(screen.queryByRole('navigation')).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: /^Pat/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Pat/ })); // the roster loads after the message
     expect(await screen.findByRole('navigation')).toBeTruthy();
   });
 
@@ -74,7 +75,7 @@ describe('Reset (design §13.3 "Any save")', () => {
     renderApp(fake, '/decisions?d=DEC-3');
     const panel = await screen.findByRole('complementary');
     fake.state.epoch += 1;
-    await userEvent.click(within(panel).getByRole('radio', { name: t('set_status.unresolved') }));
+    await userEvent.click(await within(panel).findByRole('radio', { name: t('set_status.unresolved') }));
     await userEvent.click(within(panel).getByRole('button', { name: t('action.save') }));
     expect(await screen.findByRole('heading', { name: t('session.reset') })).toBeTruthy();
   });

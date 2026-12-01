@@ -71,7 +71,7 @@ describe('Dependencies', () => {
     await userEvent.click(await screen.findByRole('button', { name: t('card.add_mapping') }));
     const details = await panel();
     await userEvent.type(within(details).getByLabelText(t('mapping.paths')), 'src/SampleBadge.tsx');
-    await userEvent.type(within(details).getAllByLabelText(t('mapping.endpoints'))[1] as HTMLElement, '/samples/{id}/badge');
+    await userEvent.type(within(details).getAllByLabelText(t('mapping.endpoints'))[1] as HTMLElement, '/samples/{{id}/badge'); // user-event: "{{" types a literal brace
     await userEvent.type(within(details).getAllByLabelText(t('mapping.response_identifiers'))[0] as HTMLElement, 'badge');
     await userEvent.type(within(details).getByLabelText(t('mapping.tasks')), '1');
     await userEvent.click(within(details).getByRole('button', { name: t('action.save') }));

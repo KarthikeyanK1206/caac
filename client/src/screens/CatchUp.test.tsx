@@ -11,7 +11,7 @@ import { NOW, partialNotice } from '../api/fake/seed.ts';
 import { ApiError } from '../api/types.ts';
 import { fmtDate, fmtTime } from '../lib/format.ts';
 import { t } from '../lib/text.ts';
-import { announcements, precedes, renderApp, settled } from '../test/render.tsx';
+import { announcements, precedes, renderApp } from '../test/render.tsx';
 
 const signedIn = (o: ConstructorParameters<typeof FakeApi>[0] = {}) => new FakeApi({ personaId: 'pat', ...o });
 const A = '12:cmp-card';
@@ -51,7 +51,9 @@ describe('Catch-up: no task picked', () => {
   it('picking a task starts a catch-up', async () => {
     const fake = signedIn();
     renderApp(fake, '/catchup');
-    await userEvent.selectOptions(await screen.findByRole('combobox', { name: t('nav.catchup') }), '1');
+    const picker = await screen.findByRole('combobox', { name: t('nav.catchup') });
+    await waitFor(() => expect(within(picker).getAllByRole('option').length).toBeGreaterThan(1)); // the tasks load after the picker
+    await userEvent.selectOptions(picker, '1');
     await screen.findByText(new RegExp(`^${t('catchup.updated', { time: fmtTime(NOW) })}`), undefined, { timeout: 3000 });
     expect(fake.callsTo('startCatchup')).toEqual([{ body: { taskId: 1 } }]);
   });
@@ -62,12 +64,8 @@ describe('Catch-up run', () => {
     const fake = signedIn();
     fake.state.pollLimit = 2;
     renderApp(fake, '/catchup?task=1');
-    const active = await waitFor(() => {
-      const el = document.querySelector('.stage-strip [aria-current="step"]');
-      if (!el) throw new Error('no active stage');
-      return el;
-    });
-    expect(active.textContent).toContain(t('stage.reading_sources'));
+    // Read the text inside the wait: the run keeps polling, and the first running stage moves on.
+    await waitFor(() => expect(document.querySelector('.stage-strip [aria-current="step"]')?.textContent).toContain(t('stage.reading_sources')));
     expect(document.querySelectorAll('.card-skeleton').length).toBeGreaterThan(0);
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
   });
@@ -213,7 +211,8 @@ describe('Catch-up: banners and special cards', () => {
     const fake = signedIn();
     fake.state.plans.get(1)!.notices = [{ kind: 'budget_paused', label: label('budget.paused') }];
     await runTask(fake);
-    expect(screen.getByText(t('budget.paused'))).toBeTruthy();
+    // The banner, and the polite live region announcing it.
+    expect(within(screen.getByRole('main')).getByText(t('budget.paused'))).toBeTruthy();
     expect(cardOrder()).toEqual([A, B, C]);
   });
 

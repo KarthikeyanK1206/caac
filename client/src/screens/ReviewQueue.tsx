@@ -90,8 +90,9 @@ export function ReviewQueue() {
   return (
     <div className="stack">
       <h1>{t('nav.review_queue')}</h1>
-      <div className="tabs" role="tablist">
-        {QUEUE_TABS.map((name, i) => (
+      {/* The tabs appear with their counts, never as empty labels (the data is kept while a filter reloads). */}
+      <div className="tabs" role="tablist" hidden={!counts}>
+        {counts && QUEUE_TABS.map((name, i) => (
           <button
             key={name}
             ref={(el) => {
@@ -107,7 +108,7 @@ export function ReviewQueue() {
             onClick={() => chooseTab(name)}
             onKeyDown={(event) => onTabKey(event, i)}
           >
-            {tk(TAB_LABEL[name])} <span className="num">{counts ? counts[name].all : ''}</span>
+            {tk(TAB_LABEL[name])} <span className="num">{counts[name].all}</span>
           </button>
         ))}
       </div>

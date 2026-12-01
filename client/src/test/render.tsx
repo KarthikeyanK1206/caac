@@ -1,11 +1,14 @@
 // Component-test helpers (plan §2.1 component layer: Testing Library + axe on jsdom). Importing this
 // module registers the per-test cleanup.
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, configure, render, screen, waitFor } from '@testing-library/react';
 import axe from 'axe-core';
 import { MemoryRouter } from 'react-router';
 import { afterEach } from 'vitest';
 import type { Api } from '../api/types.ts';
 import { App } from '../app/App.tsx';
+
+// The default 1 s wait is too tight when the whole component layer runs in parallel jsdom workers.
+configure({ asyncUtilTimeout: 3000 });
 
 afterEach(() => cleanup());
 

@@ -37,7 +37,8 @@ describe('§14.26: unavailable evidence on every item type', () => {
     fake.state.decisions.set('DEC-1', { ...d, links: [changed] });
     renderApp(fake, '/decisions?d=DEC-1');
     const panel = await screen.findByRole('complementary');
-    const row = within(panel).getByRole('heading', { name: /^#12 / }).closest('li') as HTMLElement;
+    // The panel is a landmark from the start; its content arrives with the detail response.
+    const row = (await within(panel).findByRole('heading', { name: /^#12 / })).closest('li') as HTMLElement;
     const buttons = within(row).getAllByRole('button');
     expect(buttons.map((b) => b.textContent)).toEqual([t('action.confirm_link'), t('action.reject_link'), t('action.retry_evidence'), t('action.undo')]);
     expect(reasonOf(buttons[0] as HTMLElement)).toBe(t('evidence.unavailable_retry_first'));
@@ -53,7 +54,7 @@ describe('§14.26: unavailable evidence on every item type', () => {
     fake.state.decisions.set('DEC-3', { ...d, evidenceState: 'unavailable', allowedActions: [off('set_status', ['confirmed', 'unresolved', 'not_a_decision']), on('retry_evidence')] });
     renderApp(fake, '/decisions?d=DEC-3');
     const panel = await screen.findByRole('complementary');
-    const radios = within(panel).getAllByRole('radio');
+    const radios = await within(panel).findAllByRole('radio');
     for (const r of radios) {
       expect(r.getAttribute('aria-disabled')).toBe('true');
       expect(reasonOf(r)).toBe(t('evidence.unavailable_retry_first'));
