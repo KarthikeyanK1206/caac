@@ -6,14 +6,30 @@
 //   component — the component's paths with their blob SHAs at default-branch head (null = missing)
 // None depends on an absolute time, so a fixture fingerprint precomputed by the fixture tools (A-7)
 // still matches after a reset at any time (E-9).
+import { createHash } from 'node:crypto';
+import { canonicalJson } from '#shared/canonical.ts';
 import type { PullDetail, PullFile, SlackMessage, TreeEntry } from './ports.ts';
-import { notImplemented } from './stub.ts';
+import { compareSlackTs } from './slackTime.ts';
 
 /** Slack's placeholder for a deleted root that still has replies. Provisional until E-1. */
 export const DELETED_PLACEHOLDER_SUBTYPE = 'tombstone';
 
 export function isDeletedPlaceholder(message: SlackMessage): boolean {
   return message.subtype === DELETED_PLACEHOLDER_SUBTYPE;
+}
+
+export function sha256(value: unknown): string {
+  return createHash('sha256').update(canonicalJson(value), 'utf8').digest('hex');
+}
+
+const byString = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** Reactions as a set: sorted by name, each with its users sorted and deduplicated; empty ones dropped. */
+export function normalizeReactions(reactions: SlackMessage['reactions']): Array<{ name: string; users: string[] }> {
+  return reactions
+    .map((r) => ({ name: r.name, users: [...new Set(r.users)].sort(byString) }))
+    .filter((r) => r.users.length > 0)
+    .sort((a, b) => byString(a.name, b.name));
 }
 
 export interface NormalizedMessage {
@@ -27,16 +43,37 @@ export interface NormalizedMessage {
 }
 
 /** A thread's messages in ts order with times relative to the root. */
-export function normalizeThread(_messages: readonly SlackMessage[]): NormalizedMessage[] {
-  return notImplemented('normalizeThread');
+export function normalizeThread(messages: readonly SlackMessage[]): NormalizedMessage[] {
+  const ordered = [...messages].sort((a, b) => compareSlackTs(a.ts, b.ts));
+  const root = ordered[0];
+  if (!root) return [];
+  const rootSeconds = Number(root.ts.split('.')[0]);
+  return ordered.map((m) => {
+    const [seconds = '0', micros = '000000'] = m.ts.split('.');
+    const deleted = isDeletedPlaceholder(m);
+    return {
+      at: `${Number(seconds) - rootSeconds}.${micros}`,
+      user: deleted ? '' : m.user,
+      text: deleted ? '' : m.text,
+      edited: m.editedTs !== null,
+      deleted,
+      reactions: deleted ? [] : normalizeReactions(m.reactions),
+    };
+  });
 }
 
-export function threadFingerprint(_messages: readonly SlackMessage[]): string {
-  return notImplemented('threadFingerprint');
+export function threadFingerprint(messages: readonly SlackMessage[]): string {
+  return sha256(['caac-thread-fp/1', normalizeThread(messages)]);
 }
 
-export function prFingerprint(_pull: PullDetail, _files: readonly PullFile[]): string {
-  return notImplemented('prFingerprint');
+export function prFingerprint(pull: PullDetail, files: readonly PullFile[]): string {
+  const normalizedFiles = [...files]
+    .sort((a, b) => byString(a.path, b.path))
+    .map((f) => [f.path, f.status, f.previousPath, f.additions, f.deletions, f.patch]);
+  return sha256([
+    'caac-pr-fp/1',
+    { headSha: pull.headSha, title: pull.title, body: pull.body, state: pull.state, baseRef: pull.baseRef, files: normalizedFiles },
+  ]);
 }
 
 export interface ComponentFile {
@@ -46,10 +83,24 @@ export interface ComponentFile {
 }
 
 /** A component's files at a tree: each mapped path's blob, or every file under a mapped directory. */
-export function componentFiles(_paths: readonly string[], _tree: readonly TreeEntry[]): ComponentFile[] {
-  return notImplemented('componentFiles');
+export function componentFiles(paths: readonly string[], tree: readonly TreeEntry[]): ComponentFile[] {
+  const byPath = new Map(tree.map((e) => [e.path, e.blobSha]));
+  const files = new Map<string, string | null>();
+  for (const raw of paths) {
+    const path = raw.replace(/\/+$/, '');
+    const exact = byPath.get(path);
+    if (exact !== undefined) {
+      files.set(path, exact);
+      continue;
+    }
+    const under = tree.filter((e) => e.path.startsWith(`${path}/`));
+    if (under.length === 0) files.set(path, null);
+    for (const e of under) files.set(e.path, e.blobSha);
+  }
+  return [...files].map(([path, blobSha]) => ({ path, blobSha })).sort((a, b) => byString(a.path, b.path));
 }
 
-export function componentFingerprint(_files: readonly ComponentFile[]): string {
-  return notImplemented('componentFingerprint');
+export function componentFingerprint(files: readonly ComponentFile[]): string {
+  const normalized = [...files].sort((a, b) => byString(a.path, b.path)).map((f) => [f.path, f.blobSha]);
+  return sha256(['caac-component-fp/1', normalized]);
 }

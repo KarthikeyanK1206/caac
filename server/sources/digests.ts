@@ -7,28 +7,44 @@
 //   missing from the read, and a deleted root's placeholder is skipped, so "Deleted in Slack" is derived
 //   from absence either way (X9).
 // - Hunk and line-range digests: content only; callers pair them with the path and index.
+import { isDeletedPlaceholder, normalizeReactions, sha256 } from './fingerprints.ts';
 import type { SlackMessage } from './ports.ts';
-import { notImplemented } from './stub.ts';
+import { compareSlackTs } from './slackTime.ts';
 
-export function messageDigest(_message: SlackMessage): string {
-  return notImplemented('messageDigest');
+export function messageDigest(message: SlackMessage): string {
+  return sha256(['caac-message/1', { user: message.user, text: message.text, reactions: normalizeReactions(message.reactions) }]);
 }
 
 /** Message ts → digest for every message of a read thread except deletion placeholders. */
-export function messageDigests(_messages: readonly SlackMessage[]): Record<string, string> {
-  return notImplemented('messageDigests');
+export function messageDigests(messages: readonly SlackMessage[]): Record<string, string> {
+  const digests: Record<string, string> = {};
+  for (const m of [...messages].sort((a, b) => compareSlackTs(a.ts, b.ts))) {
+    if (!isDeletedPlaceholder(m)) digests[m.ts] = messageDigest(m);
+  }
+  return digests;
 }
 
 /** GitHub's bare `@@` hunks of a file patch, each with its lines (incl. "\ No newline at end of file"). */
-export function splitHunks(_patch: string): string[] {
-  return notImplemented('splitHunks');
+export function splitHunks(patch: string): string[] {
+  const hunks: string[][] = [];
+  for (const line of patch.split('\n')) {
+    if (line.startsWith('@@')) hunks.push([line]);
+    else if (hunks.length > 0) hunks.at(-1)?.push(line);
+  }
+  return hunks.map((lines) => {
+    while (lines.length > 1 && lines.at(-1) === '') lines.pop();
+    return lines.join('\n');
+  });
 }
 
-export function hunkDigest(_hunk: string): string {
-  return notImplemented('hunkDigest');
+export function hunkDigest(hunk: string): string {
+  return sha256(['caac-hunk/1', hunk]);
 }
 
 /** Digest of lines start..end (1-based, inclusive) of a file; null when the range is outside the file. */
-export function lineRangeDigest(_content: string, _start: number, _end: number): string | null {
-  return notImplemented('lineRangeDigest');
+export function lineRangeDigest(content: string, start: number, end: number): string | null {
+  const lines = content.split('\n');
+  if (content.endsWith('\n')) lines.pop();
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start || end > lines.length) return null;
+  return sha256(['caac-lines/1', lines.slice(start - 1, end)]);
 }

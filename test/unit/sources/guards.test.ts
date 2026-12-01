@@ -133,6 +133,10 @@ describe('window guard', () => {
     const guard = createWindowGuard(base);
     const old = ts(-40 * DAY);
     expect(guard.allowsThread(CH.beta, old)).toBe(false);
+    // Only a candidate PR's references count.
+    guard.admitReferencedThreads(10, [{ channelId: CH.beta, rootTs: old }]);
+    expect(guard.allowsThread(CH.beta, old)).toBe(false);
+    guard.admitCandidatePulls([10]);
     guard.admitReferencedThreads(10, [
       { channelId: CH.beta, rootTs: old },
       { channelId: CH.closed, rootTs: ts(ROOT.hidden) },

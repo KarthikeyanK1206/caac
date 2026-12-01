@@ -1,7 +1,6 @@
 // The raw TTL cache (plan §8 step 8; design §3; C9, NFR-PR-03): Slack threads and GitHub PRs in memory
 // only, never written anywhere, cleared on reset. Expiry is lazy (checked on read): no timers (INV-16).
 import type { ClockPort, PullDetail, PullFile, SlackMessage } from './ports.ts';
-import { notImplemented } from './stub.ts';
 
 export interface TtlCache<V> {
   /** The value while younger than the TTL; an expired entry is dropped. */
@@ -13,8 +12,37 @@ export interface TtlCache<V> {
   readonly size: number;
 }
 
-export function createTtlCache<V>(_options: { readonly clock: ClockPort; readonly ttlMs: number }): TtlCache<V> {
-  return notImplemented('createTtlCache');
+export function createTtlCache<V>(options: { readonly clock: ClockPort; readonly ttlMs: number }): TtlCache<V> {
+  const entries = new Map<string, { readonly value: V; readonly storedAt: number }>();
+  const now = () => Date.parse(options.clock.now());
+  const fresh = (storedAt: number, at: number) => at - storedAt < options.ttlMs;
+  const purge = (at: number) => {
+    for (const [key, entry] of entries) if (!fresh(entry.storedAt, at)) entries.delete(key);
+  };
+  return {
+    get(key) {
+      const entry = entries.get(key);
+      if (entry === undefined) return undefined;
+      if (fresh(entry.storedAt, now())) return entry.value;
+      entries.delete(key);
+      return undefined;
+    },
+    set(key, value) {
+      const at = now();
+      purge(at);
+      entries.set(key, { value, storedAt: at });
+    },
+    delete(key) {
+      entries.delete(key);
+    },
+    clear() {
+      entries.clear();
+    },
+    get size() {
+      purge(now());
+      return entries.size;
+    },
+  };
 }
 
 export interface CachedPull {
@@ -31,8 +59,18 @@ export interface RawCache {
 }
 
 /** TTL from limits.evidence.ttlMinutes. */
-export function createRawCache(_options: { readonly clock: ClockPort; readonly ttlMinutes: number }): RawCache {
-  return notImplemented('createRawCache');
+export function createRawCache(options: { readonly clock: ClockPort; readonly ttlMinutes: number }): RawCache {
+  const ttlMs = options.ttlMinutes * 60_000;
+  const threads = createTtlCache<readonly SlackMessage[]>({ clock: options.clock, ttlMs });
+  const pulls = createTtlCache<CachedPull>({ clock: options.clock, ttlMs });
+  return {
+    threads,
+    pulls,
+    clear() {
+      threads.clear();
+      pulls.clear();
+    },
+  };
 }
 
 /** The thread key, which is also its subject ID (`<channelId>:<rootTs>`, commands/pipeline-api SubjectRef). */

@@ -9,14 +9,13 @@
 //   the window (UD-24, UD-26). An out-of-window read is a pipeline bug, so it throws SourceGuardError,
 //   which classifySourceError doesn't treat as a source failure.
 import type { SourceBlock } from '#shared/config.ts';
+import { threadKey } from './cache.ts';
+import { extractReferencedThreads, MAX_LOOKBACK_DAYS } from './discovery.ts';
+import { NOT_WHITELISTED_CODE, slackError } from './errors.ts';
 import type { GitHubPort, SlackPort } from './ports.ts';
-import { notImplemented } from './stub.ts';
+import { addDays, compareSlackTs, isoToSlackTs } from './slackTime.ts';
 
-/** UD-17: thread starts at most 30 days before the window. A larger configured lookback is capped. */
-export const MAX_LOOKBACK_DAYS = 30;
-
-/** Our code for a refusal by the whitelist guard (not a Slack or GitHub code). */
-export const NOT_WHITELISTED_CODE = 'not_whitelisted';
+export { MAX_LOOKBACK_DAYS, NOT_WHITELISTED_CODE };
 
 export type GuardReason = 'repo_not_whitelisted' | 'outside_window' | 'host_not_allowlisted' | 'invalid_url_part';
 
@@ -38,21 +37,48 @@ export interface Whitelist {
   readonly workspaceDomain: string;
 }
 
-export function createWhitelist(_block: SourceBlock): Whitelist {
-  return notImplemented('createWhitelist');
+export function createWhitelist(block: SourceBlock): Whitelist {
+  const channels = new Set(block.slack.channels.filter((c) => c.whitelisted).map((c) => c.id));
+  const repo = { owner: block.github.owner, repo: block.github.repo };
+  return {
+    isChannelAllowed: (channelId) => channels.has(channelId),
+    isRepoAllowed: (owner, name) => owner === repo.owner && name === repo.repo,
+    repo,
+    workspaceDomain: block.slack.workspaceDomain,
+  };
+}
+
+function refuseChannel(whitelist: Whitelist, channelId: string): void {
+  if (!whitelist.isChannelAllowed(channelId)) throw slackError(NOT_WHITELISTED_CODE, `channel ${channelId} is not whitelisted`);
 }
 
 /** A Slack port that refuses non-whitelisted channels with zero calls to `port`. */
-export function guardSlackPort(_port: SlackPort, _whitelist: Whitelist): SlackPort {
-  return notImplemented('guardSlackPort');
+export function guardSlackPort(port: SlackPort, whitelist: Whitelist): SlackPort {
+  return {
+    async readHistory(channelId, window, cursor) {
+      refuseChannel(whitelist, channelId);
+      return port.readHistory(channelId, window, cursor);
+    },
+    async readThread(channelId, rootTs, cursor) {
+      refuseChannel(whitelist, channelId);
+      return port.readThread(channelId, rootTs, cursor);
+    },
+    async getChannel(channelId) {
+      refuseChannel(whitelist, channelId);
+      return port.getChannel(channelId);
+    },
+  };
 }
 
 /**
  * A GitHub port for `target`, created only if `target` is the whitelisted repo; otherwise
  * SourceGuardError('repo_not_whitelisted') and `create` is never called (zero calls).
  */
-export function guardGitHubPort(_target: { readonly owner: string; readonly repo: string }, _whitelist: Whitelist, _create: () => GitHubPort): GitHubPort {
-  return notImplemented('guardGitHubPort');
+export function guardGitHubPort(target: { readonly owner: string; readonly repo: string }, whitelist: Whitelist, create: () => GitHubPort): GitHubPort {
+  if (!whitelist.isRepoAllowed(target.owner, target.repo)) {
+    throw new SourceGuardError('repo_not_whitelisted', `repo ${target.owner}/${target.repo} is not whitelisted`);
+  }
+  return create();
 }
 
 export interface ThreadId {
@@ -83,12 +109,58 @@ export interface WindowGuard {
   allowsPull(number: number): boolean;
   /** PRs the window listing returned become candidates. */
   admitCandidatePulls(numbers: Iterable<number>): void;
-  /** Threads a candidate PR references; only allowlisted ones become readable (UD-17). */
+  /** Threads a candidate PR references; only allowlisted ones become readable, and only for a candidate (UD-17). */
   admitReferencedThreads(prNumber: number, threads: Iterable<ThreadId>): void;
 }
 
-export function createWindowGuard(_input: WindowGuardInput): WindowGuard {
-  return notImplemented('createWindowGuard');
+const isTs = (ts: string) => /^\d{10}\.\d{6}$/.test(ts);
+
+export function createWindowGuard(input: WindowGuardInput): WindowGuard {
+  const lookbackDays = Math.min(input.lookbackDays, MAX_LOOKBACK_DAYS);
+  const window =
+    input.window === null
+      ? null
+      : {
+          sinceMs: Date.parse(input.window.since),
+          historyStartTs: isoToSlackTs(addDays(input.window.since, -lookbackDays)),
+          upperTs: isoToSlackTs(input.window.upperBound),
+        };
+  const known = new Set([...input.knownThreads].map((t) => threadKey(t.channelId, t.rootTs)));
+  const tracked = new Set(input.trackedPrs);
+  const candidates = new Set<number>();
+  const referenced = new Set<string>();
+  const allowed = (channelId: string) => input.whitelist.isChannelAllowed(channelId);
+
+  return {
+    allowsHistory(channelId, range) {
+      if (window === null || !allowed(channelId) || !isTs(range.oldest) || !isTs(range.latest)) return false;
+      return compareSlackTs(range.oldest, window.historyStartTs) >= 0 && compareSlackTs(range.latest, window.upperTs) <= 0;
+    },
+    allowsThread(channelId, rootTs) {
+      if (!allowed(channelId) || !isTs(rootTs)) return false;
+      const key = threadKey(channelId, rootTs);
+      if (known.has(key) || referenced.has(key)) return true;
+      return window !== null && compareSlackTs(rootTs, window.historyStartTs) >= 0 && compareSlackTs(rootTs, window.upperTs) < 0;
+    },
+    allowsPullListing(since) {
+      const sinceMs = Date.parse(since);
+      return window !== null && !Number.isNaN(sinceMs) && sinceMs >= window.sinceMs;
+    },
+    allowsPull(number) {
+      return candidates.has(number) || tracked.has(number);
+    },
+    admitCandidatePulls(numbers) {
+      for (const n of numbers) candidates.add(n);
+    },
+    admitReferencedThreads(prNumber, threads) {
+      if (!candidates.has(prNumber)) return;
+      for (const t of threads) if (allowed(t.channelId)) referenced.add(threadKey(t.channelId, t.rootTs));
+    },
+  };
+}
+
+function outsideWindow(what: string): SourceGuardError {
+  return new SourceGuardError('outside_window', `${what} is outside the run's window and its bounded exceptions (NFR-PR-01)`);
 }
 
 /**
@@ -97,9 +169,50 @@ export function createWindowGuard(_input: WindowGuardInput): WindowGuard {
  * title and body admit the threads it references.
  */
 export function guardPortsForRun(
-  _ports: { readonly slack: SlackPort; readonly github: GitHubPort },
-  _guard: WindowGuard,
-  _whitelist: Whitelist,
+  ports: { readonly slack: SlackPort; readonly github: GitHubPort },
+  guard: WindowGuard,
+  whitelist: Whitelist,
 ): { readonly slack: SlackPort; readonly github: GitHubPort } {
-  return notImplemented('guardPortsForRun');
+  const { slack, github } = ports;
+  return {
+    slack: {
+      async readHistory(channelId, window, cursor) {
+        refuseChannel(whitelist, channelId);
+        if (!guard.allowsHistory(channelId, window)) throw outsideWindow(`history ${channelId} [${window.oldest}, ${window.latest})`);
+        return slack.readHistory(channelId, window, cursor);
+      },
+      async readThread(channelId, rootTs, cursor) {
+        refuseChannel(whitelist, channelId);
+        if (!guard.allowsThread(channelId, rootTs)) throw outsideWindow(`thread ${channelId}:${rootTs}`);
+        return slack.readThread(channelId, rootTs, cursor);
+      },
+      async getChannel(channelId) {
+        refuseChannel(whitelist, channelId);
+        return slack.getChannel(channelId);
+      },
+    },
+    github: {
+      getDefaultBranchHead: () => github.getDefaultBranchHead(),
+      async listPullsUpdatedSince(since) {
+        if (!guard.allowsPullListing(since)) throw outsideWindow(`PRs updated since ${since}`);
+        const pulls = await github.listPullsUpdatedSince(since);
+        guard.admitCandidatePulls(pulls.map((p) => p.number));
+        return pulls;
+      },
+      async getPull(number) {
+        if (!guard.allowsPull(number)) throw outsideWindow(`PR #${number}`);
+        const pull = await github.getPull(number);
+        guard.admitReferencedThreads(number, extractReferencedThreads([pull.title, pull.body], whitelist.workspaceDomain));
+        return pull;
+      },
+      async listPullFiles(number) {
+        if (!guard.allowsPull(number)) throw outsideWindow(`files of PR #${number}`);
+        return github.listPullFiles(number);
+      },
+      getFileAtRef: (path, ref) => github.getFileAtRef(path, ref),
+      getTree: (ref) => github.getTree(ref),
+      listIssuesAssignedTo: (login) => github.listIssuesAssignedTo(login),
+      getIssue: (number) => github.getIssue(number),
+    },
+  };
 }
