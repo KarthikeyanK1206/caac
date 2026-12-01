@@ -293,8 +293,11 @@ function fieldChanges(base: Map<string, FieldInfo>, head: Map<string, FieldInfo>
   for (const [key, b] of base) {
     const h = head.get(key);
     if (h === undefined) continue;
-    if (b.type !== h.type) otherChanges.push(`type of ${key} changed from ${b.type || 'unspecified'} to ${h.type || 'unspecified'}`);
-    if (b.required !== h.required) otherChanges.push(`${key} became ${h.required ? 'required' : 'optional'}`);
+    // A changed type, or a required field turned optional, can break readers: cited like a removed field.
+    // An optional field turned required cannot break a reader of the response, so it stays a note.
+    if (b.type !== h.type) changes.push({ kind: 'type_changed', old: key, new: h.type || 'unspecified', possibleRename: false });
+    if (b.required && !h.required) changes.push({ kind: 'became_optional', old: key, new: null, possibleRename: false });
+    if (!b.required && h.required) otherChanges.push(`${key} became required`);
   }
   return { changes, otherChanges };
 }
@@ -386,8 +389,29 @@ export function hunkDigest(diff: ContractDiff): string {
 }
 
 /** Fields whose readers a change can break, to cite in the component (design §6 citations). */
+const FIELD_KINDS: ReadonlySet<ChangeKind> = new Set(['removed_field', 'renamed_field', 'type_changed', 'became_optional']);
+
+/** Endpoint calls a removed or moved operation (path_changed) or a changed method can break, to cite in the component. */
+export interface CitableEndpoint {
+  readonly method: HttpMethod;
+  readonly path: string;
+}
+export function citableEndpoints(operations: readonly OperationDiff[]): CitableEndpoint[] {
+  const out = new Map<string, CitableEndpoint>();
+  for (const op of operations) {
+    if (op.status !== 'diffed') continue;
+    for (const c of op.changes) {
+      if (c.kind === 'path_changed' && c.old !== null) out.set(`${op.operation.method} ${c.old}`, { method: op.operation.method, path: c.old });
+      if (c.kind === 'method_changed' && c.old !== null && (HTTP_METHODS as readonly string[]).includes(c.old)) {
+        out.set(`${c.old} ${op.operation.pathTemplate}`, { method: c.old as HttpMethod, path: op.operation.pathTemplate });
+      }
+    }
+  }
+  return [...out.values()];
+}
+
 export function citableFields(changes: readonly FieldChange[]): string[] {
-  const fields = changes.filter((c) => (c.kind === 'removed_field' || c.kind === 'renamed_field') && c.old !== null).map((c) => c.old!);
+  const fields = changes.filter((c) => FIELD_KINDS.has(c.kind) && c.old !== null).map((c) => c.old!);
   return [...new Set(fields)];
 }
 
@@ -406,5 +430,9 @@ export function changeLabel(change: FieldChange): LabelRef {
       return change.new === null ? label('change.removed_field', { old }) : label('change.path_changed', { old, new: next });
     case 'method_changed':
       return label('change.method_changed', { old, new: next });
+    case 'type_changed':
+      return label('change.type_changed', { old, new: next });
+    case 'became_optional':
+      return label('change.became_optional', { old });
   }
 }

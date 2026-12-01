@@ -7,6 +7,7 @@ import {
   changeLabel,
   changedIdentifiers,
   changedOperations,
+  citableEndpoints,
   citableFields,
   contractDiff,
   contractDiffDigest,
@@ -364,11 +365,30 @@ describe('operation-level changes', () => {
     expect(changesOf(diff, { method: 'GET', pathTemplate: '/users/<id>' })).toEqual(RENAME);
   });
 
-  it('a type change is recorded as another change, not as a field change', async () => {
+  it('a type change is a citable change (owner decision 2026-12-01)', async () => {
     const diff = await diffed(BASE_CONTRACT, BASE_CONTRACT.replace('        avatar_url:\n          type: string', '        avatar_url:\n          type: integer'));
     const op = diffOperation(diff, GET_USER);
-    expect(op).toMatchObject({ status: 'diffed', changes: [] });
-    expect(op.status === 'diffed' && op.otherChanges.length).toBe(1);
+    expect(op).toMatchObject({ status: 'diffed', changes: [{ kind: 'type_changed', old: 'avatar_url', new: 'integer' }] });
+    expect(citableFields(op.status === 'diffed' ? op.changes : [])).toEqual(['avatar_url']);
+  });
+
+  it('a required field turned optional is a citable change; an optional field turned required is only a note', async () => {
+    const optional = diffOperation(await diffed(BASE_CONTRACT, BASE_CONTRACT.replace('required: [id, user_name, avatar_url]', 'required: [id, user_name]')), GET_USER);
+    expect(optional).toMatchObject({ status: 'diffed', changes: [{ kind: 'became_optional', old: 'avatar_url', new: null }] });
+    const required = diffOperation(await diffed(BASE_CONTRACT.replace('required: [id, user_name, avatar_url]', 'required: [id, user_name]'), BASE_CONTRACT), GET_USER);
+    expect(required).toMatchObject({ status: 'diffed', changes: [], otherChanges: ['avatar_url became required'] });
+  });
+
+  it('citableEndpoints: a removed operation and a changed method name the old call; a field change names none', () => {
+    const ops = [
+      { operation: GET_USER, status: 'diffed' as const, changes: [{ kind: 'path_changed' as const, old: '/users/{id}', new: null, possibleRename: false }], otherChanges: [] },
+      { operation: { method: 'POST' as const, pathTemplate: '/x' }, status: 'diffed' as const, changes: [{ kind: 'method_changed' as const, old: 'POST', new: 'PUT', possibleRename: false }], otherChanges: [] },
+      { operation: GET_USER, status: 'diffed' as const, changes: [{ kind: 'removed_field' as const, old: 'a', new: null, possibleRename: false }], otherChanges: [] },
+    ];
+    expect(citableEndpoints(ops)).toEqual([
+      { method: 'GET', path: '/users/{id}' },
+      { method: 'POST', path: '/x' },
+    ]);
   });
 
   it('two removals and one addition under one parent are not paired as a rename', async () => {

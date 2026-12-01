@@ -7,7 +7,8 @@
 // code from comments and strings; when it is unsure it errs towards "uncertain", never towards a citation.
 import type { Citation } from '#shared/dto/cards.ts';
 import type { EvidenceRef } from '#shared/evidence.ts';
-import { escapeRegExp, sha256Hex } from './text.ts';
+import type { HttpMethod } from '#shared/enums.ts';
+import { escapeRegExp, normalizePathTemplate, sha256Hex } from './text.ts';
 
 export interface ComponentFile {
   readonly path: string;
@@ -23,6 +24,12 @@ export interface CitationInput {
   readonly responseIdentifiers: readonly string[];
   /** Changed field paths to look for ("name", "address.city", "items[].id"). */
   readonly fields: readonly string[];
+  /**
+   * Operations a PR removed, moved or re-methoded: a call to the old path in code (a string literal) is a
+   * citation, so a removed endpoint or a changed method can reach Breaking (owner decision 2026-12-01).
+   * A path only in a comment or a template literal stays out: no citation, "Impact uncertain".
+   */
+  readonly endpoints?: ReadonlyArray<{ readonly method: HttpMethod; readonly path: string }>;
 }
 
 /** Shaped like the card's `uncertainReads[]` entry: a read on another receiver, or a comment/string/bare match. */
@@ -430,6 +437,37 @@ export function findCitations(input: CitationInput): CitationResult {
         const leaf = segments[segments.length - 1]!;
         const re = new RegExp(`(?<![A-Za-z0-9_$])${escapeRegExp(leaf)}(?![A-Za-z0-9_$])`, 'g');
         for (const m of region.text.matchAll(re)) uncertain(field, null, lineOf(region.start + m.index));
+      }
+    }
+  }
+
+  for (const file of input.files) {
+    const { tokens } = lex(file.content, /\.(tsx|jsx)$/i.test(file.path));
+    const lines = file.content.split('\n');
+    for (const endpoint of input.endpoints ?? []) {
+      const wanted = normalizePathTemplate(endpoint.path);
+      for (const t of tokens) {
+        if (t.kind !== 'string' || !t.value.startsWith('/') || normalizePathTemplate(t.value) !== wanted) continue;
+        const line = file.content.slice(0, t.start).split('\n').length;
+        // The call's own method, read from the lines around it: another explicit method means a different operation.
+        const near = lines.slice(Math.max(0, line - 3), line + 3).join('\n').toLowerCase();
+        const others = ['get', 'post', 'put', 'patch', 'delete'].filter((m) => m !== endpoint.method.toLowerCase());
+        const explicit = (m: string) => new RegExp(`(\\.${m}\\s*[(<])|(method\\s*:\\s*['"\`]${m}['"\`])`).test(near);
+        if (others.some(explicit) && !explicit(endpoint.method.toLowerCase())) continue;
+        const key = `e|${file.path}|${endpoint.method}|${line}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        citations.push({
+          field: `${endpoint.method} ${endpoint.path}`,
+          receiver: endpoint.method,
+          path: file.path,
+          startLine: line,
+          endLine: line,
+          componentSha: input.componentSha,
+          blobSha: file.blobSha,
+          digest: sha256Hex(lines[line - 1] ?? ''),
+          ref: { kind: 'file_lines', path: file.path, sha: input.componentSha, start: line, end: line },
+        });
       }
     }
   }

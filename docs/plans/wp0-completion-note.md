@@ -189,4 +189,11 @@ The integration owner accepted these from WP4's contract change requests and the
 | 7 | `queries/present.ts` takes classification, link headline and PR-state labels from WP2's `rules/classification.ts`, `headline.ts` and `prLabels.ts`, not local copies | `server/queries/present.ts` | One implementation for cards, links and the API (INV-26) |
 | 8 | `impactCard.impact.certainty` is nullable: `null` for Non-breaking (PC §4.5; WP2's `classify`) | `shared/dto/cards.ts` | The card has no certainty label for a positive Non-breaking finding |
 
-Still open for the owner (WP2 held items 2 and 3): whether a removed endpoint or changed method may be Breaking, and whether a type change or required → optional change shows as Potentially breaking instead of Unknown.
+### Owner decisions on the WP2 held items (2026-12-01), applied
+
+| # | Decision | Change |
+|---|---|---|
+| 9 | A removed endpoint or changed method can be Breaking, on evidence: a call to the old path in component code (a string literal; a comment, or another method's call, does not count) plus a merge into the default branch. Without a citation it stays Potentially breaking, "Impact uncertain" | `findCitations` takes `endpoints`; `citableEndpoints()` in `rules/contractDiff.ts` |
+| 10 | A type change, or a required response field turned optional, is Potentially breaking, and Breaking when cited (a read of the field) and merged into the default branch. An optional field turned required stays a note (it can't break a reader) | `ChangeKind` gains `type_changed` and `became_optional`, with two vocabulary entries (`change.type_changed`, `change.became_optional`), both additive in `shared/` |
+
+Tests: `test/unit/rules/review-fixes.test.ts` (the pinned "held" cases are now these decisions) and `contractDiff.test.ts`. Not yet wired: WP5's pipeline must pass `citableEndpoints(operations)` into `findCitations`.

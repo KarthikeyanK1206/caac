@@ -12,6 +12,7 @@ import type { PrSummary } from '#shared/dto/prs.ts';
 import type { ReviewQueueItem } from '#shared/dto/queue.ts';
 import type { CardLinkSignal, LinkConfidence, PrState, QueueItemType, QueueTab } from '#shared/enums.ts';
 import { label, type LabelRef } from '#shared/vocabulary.ts';
+import { changeLabel as ruleChangeLabel } from '../rules/contractDiff.ts';
 import { classificationChip, classify as classifyImpact } from '../rules/classification.ts';
 import { linkHeadline as headlineFor } from '../rules/headline.ts';
 import { prStateLabel, prStateLabelRef } from '../rules/prLabels.ts';
@@ -286,23 +287,7 @@ export function linkItem(v: View, l: LinkDerived): LinkItem {
 }
 
 // ── Impacts (cards; design §5, §6, §13; D1, D3, DR3-4, DR4-6, UD-18) ─────────────────────────────
-function changeLabel(c: AssessmentRow['changedElements'][number]): LabelRef {
-  const o = c.old ?? '';
-  const n = c.new ?? '';
-  if (c.possibleRename) return label('change.possible_rename', { old: o, new: n });
-  switch (c.kind) {
-    case 'removed_field':
-      return label('change.removed_field', { old: o });
-    case 'renamed_field':
-      return label('change.renamed_field', { old: o, new: n });
-    case 'added_field':
-      return label('change.added_field', { new: n });
-    case 'path_changed':
-      return label('change.path_changed', { old: o, new: n });
-    case 'method_changed':
-      return label('change.method_changed', { old: o, new: n });
-  }
-}
+const changeLabel = (c: AssessmentRow['changedElements'][number]): LabelRef => ruleChangeLabel(c);
 
 const NEXT_ACTION_LINK = {
   update_api_mapping: 'next_action.open_mapping',

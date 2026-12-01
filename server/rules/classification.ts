@@ -11,7 +11,7 @@ import type { UncertainReadFact } from './citations.ts';
 import { CONTRACT_UNCERTAIN_REASONS, type FieldChange, type OperationDiff } from './contractDiff.ts';
 import { classificationTone } from './prLabels.ts';
 
-const BREAKING_KINDS: ReadonlySet<ChangeKind> = new Set(['removed_field', 'renamed_field', 'path_changed', 'method_changed']);
+const BREAKING_KINDS: ReadonlySet<ChangeKind> = new Set(['removed_field', 'renamed_field', 'path_changed', 'method_changed', 'type_changed', 'became_optional']);
 const CONTRACT_REASONS: ReadonlySet<ImpactUncertainReason> = new Set(CONTRACT_UNCERTAIN_REASONS);
 
 export interface ImpactAssessmentInput {

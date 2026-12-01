@@ -1,10 +1,9 @@
-// Regression tests for the independent review of wp2-rules (items 1 and 4–8). Items 2 and 3 are held
-// for the owner: their current behavior is pinned at the bottom so a change is deliberate.
+// Regression tests for the independent review of wp2-rules (items 1 and 4–8), and the owner's
+// 2026-12-01 decisions on items 2 and 3 (removed endpoint or changed method; type or optionality change).
 import { describe, expect, it } from 'vitest';
 import { availability } from '../../../server/rules/availability.ts';
 import { findCitations } from '../../../server/rules/citations.ts';
 import { classify } from '../../../server/rules/classification.ts';
-import { citableFields } from '../../../server/rules/contractDiff.ts';
 import { relevance, type RelevanceInput } from '../../../server/rules/relevance.ts';
 import { pathMentions } from '../../../server/rules/text.ts';
 
@@ -99,20 +98,45 @@ describe('review item 8: an unparseable timestamp never looks available', () => 
   });
 });
 
-describe('held for the owner (items 2 and 3): current behavior, pinned', () => {
-  it('item 2: a removed endpoint or a changed method has no citable field, so it is at most Potentially breaking', () => {
-    expect(citableFields([{ kind: 'path_changed', old: '/a', new: null, possibleRename: false }])).toEqual([]);
-    expect(citableFields([{ kind: 'method_changed', old: 'GET', new: 'POST', possibleRename: false }])).toEqual([]);
+describe('owner decisions of 2026-12-01 (review items 2 and 3)', () => {
+  const fetchCall = `export async function load(id: string) {\n  const res = await fetch('/users/' + id);\n  return res.json();\n}\n`;
+  const input = (content: string, endpoints: ReadonlyArray<{ method: 'GET' | 'POST'; path: string }>) =>
+    findCitations({ files: [{ path: 'src/load.ts', content, blobSha: 'b'.repeat(40) }], componentSha: 'c'.repeat(40), responseIdentifiers: [], fields: [], endpoints });
+
+  it('item 2: a call to a removed operation\'s path in code is a citation, so it can be Breaking once merged into the default branch', () => {
+    const code = `const res = await fetch('/users/{id}'.replace('{id}', id));\n`;
+    const { citations } = input(code, [{ method: 'GET', path: '/users/{id}' }]);
+    expect(citations).toHaveLength(1);
+    expect(citations[0]).toMatchObject({ field: 'GET /users/{id}', receiver: 'GET', startLine: 1 });
+    const facts = { changedElements: [{ kind: 'path_changed' as const }], citationCount: citations.length, uncertainReasons: [] };
+    expect(classify(facts, 'affects_main_merged')).toEqual({ classification: 'breaking', certainty: 'cited' });
+    expect(classify(facts, 'may_affect_open')).toEqual({ classification: 'potentially_breaking', certainty: 'cited' });
+  });
+
+  it('item 2: the same removal with no call found, a path only in a comment, or another method on that path is not cited', () => {
+    expect(input(`// fetch('/users/{id}')\nexport const x = 1;\n`, [{ method: 'GET', path: '/users/{id}' }]).citations).toEqual([]);
+    expect(input(fetchCall, [{ method: 'GET', path: '/accounts/{id}' }]).citations).toEqual([]);
+    const post = `await client.post('/users/{id}', body);\n`;
+    expect(input(post, [{ method: 'GET', path: '/users/{id}' }]).citations).toEqual([]);
+    expect(input(post, [{ method: 'POST', path: '/users/{id}' }]).citations).toHaveLength(1);
     expect(classify({ changedElements: [{ kind: 'path_changed' }], citationCount: 0, uncertainReasons: ['no_reference_found'] }, 'affects_main_merged')).toEqual({
       classification: 'potentially_breaking',
       certainty: 'impact_uncertain',
     });
   });
 
-  it('item 3: a type or required change alone is Unknown (no_verifiable_change)', () => {
-    expect(classify({ changedElements: [], citationCount: 0, uncertainReasons: ['no_verifiable_change'] }, 'may_affect_open')).toEqual({
-      classification: 'unknown',
-      certainty: 'impact_uncertain',
-    });
+  it('item 3: a type change or a required field turned optional is Potentially breaking, and Breaking only when cited and merged into the default branch', () => {
+    for (const kind of ['type_changed', 'became_optional'] as const) {
+      expect(classify({ changedElements: [{ kind }], citationCount: 1, uncertainReasons: [] }, 'may_affect_open')).toEqual({ classification: 'potentially_breaking', certainty: 'cited' });
+      expect(classify({ changedElements: [{ kind }], citationCount: 1, uncertainReasons: [] }, 'affects_main_merged')).toEqual({ classification: 'breaking', certainty: 'cited' });
+      expect(classify({ changedElements: [{ kind }], citationCount: 0, uncertainReasons: ['no_reference_found'] }, 'affects_main_merged')).toEqual({
+        classification: 'potentially_breaking',
+        certainty: 'impact_uncertain',
+      });
+    }
+  });
+
+  it('item 3: with nothing else to go on, an optional field turned required stays Unknown (it cannot break a reader)', () => {
+    expect(classify({ changedElements: [], citationCount: 0, uncertainReasons: ['no_verifiable_change'] }, 'may_affect_open')).toEqual({ classification: 'unknown', certainty: 'impact_uncertain' });
   });
 });
