@@ -100,7 +100,8 @@ export const IMPACT_UNCERTAIN_REASONS = [
 export const impactUncertainReasonSchema = zEnum(IMPACT_UNCERTAIN_REASONS);
 export type ImpactUncertainReason = z.infer<typeof impactUncertainReasonSchema>;
 
-export const CHANGE_KINDS = ['removed_field', 'renamed_field', 'added_field', 'path_changed', 'method_changed'] as const;
+/** `type_changed` and `became_optional` (a required response field turned optional) were added at the owner's 2026-12-01 decision: they are cited like a removed field and classify as Potentially breaking. */
+export const CHANGE_KINDS = ['removed_field', 'renamed_field', 'added_field', 'path_changed', 'method_changed', 'type_changed', 'became_optional'] as const;
 export const changeKindSchema = zEnum(CHANGE_KINDS);
 export type ChangeKind = z.infer<typeof changeKindSchema>;
 

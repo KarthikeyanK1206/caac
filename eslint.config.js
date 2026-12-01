@@ -8,7 +8,7 @@ import globals from 'globals';
 
 export default tseslint.config(
   {
-    ignores: ['node_modules/', 'dist/', 'coverage/', 'playwright-report/', 'test-results/', 'test/arch/samples/'],
+    ignores: ['.claude/', 'node_modules/', 'dist/', 'coverage/', 'playwright-report/', 'test-results/', 'test/arch/samples/'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

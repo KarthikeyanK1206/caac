@@ -2,7 +2,6 @@
 // (queries/) and every resolving command (commands/), so API and UI agree (INV-26). Pure.
 // WP2 implements; WP0 fixes the signature.
 import type { Availability } from '#shared/enums.ts';
-import { notImplemented } from './stub.ts';
 
 /** A cited subject's current observation fetch outcomes (source_observation columns). */
 export interface SubjectOutcome {
@@ -24,6 +23,22 @@ export type CitedSubject = SubjectOutcome | null;
  * successful check; expired: a subject's last check is older than the TTL; otherwise available.
  * Deleted subjects are ignored.
  */
-export function availability(_subjects: readonly CitedSubject[], _now: string, _ttlMinutes: number): Availability {
-  return notImplemented('availability', 'WP2');
+export function availability(subjects: readonly CitedSubject[], now: string, ttlMinutes: number): Availability {
+  const nowMs = Date.parse(now);
+  // An unparseable time is never evidence of freshness.
+  if (Number.isNaN(nowMs)) return 'unavailable';
+  let expired = false;
+  for (const subject of subjects) {
+    if (subject === null) return 'unavailable';
+    if (subject.deletedAt !== null) continue;
+    if (subject.lastCheckedAt === null) return 'unavailable';
+    const checked = Date.parse(subject.lastCheckedAt);
+    if (Number.isNaN(checked)) return 'unavailable';
+    if (subject.lastFailedAt !== null) {
+      const failed = Date.parse(subject.lastFailedAt);
+      if (Number.isNaN(failed) || failed > checked) return 'unavailable';
+    }
+    if (nowMs - checked > ttlMinutes * 60_000) expired = true;
+  }
+  return expired ? 'expired' : 'available';
 }

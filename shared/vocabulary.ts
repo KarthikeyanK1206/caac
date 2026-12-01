@@ -229,6 +229,8 @@ export const VOCABULARY = {
   'change.renamed_field': p('renamed {old} to {new}', 'plain', null, '§6'),
   'change.added_field': p('added {new}', 'plain', null, '§6'),
   'change.path_changed': p('path changed from {old} to {new}', 'plain', null, '§6'),
+  'change.type_changed': p('type of {old} changed to {new}', 'plain', null, '§6; owner decision 2026-12-01'),
+  'change.became_optional': p('{old} became optional', 'plain', null, '§6; owner decision 2026-12-01'),
   'change.method_changed': p('method changed from {old} to {new}', 'plain', null, '§6'),
   'change.possible_rename': e('removed {old}, added {new} (possible rename)', 'plain', null, '§6 renames'),
   'next_action.update_api_mapping': p('Update API mapping', 'plain', null, 'FR-IE-04; D1'),
