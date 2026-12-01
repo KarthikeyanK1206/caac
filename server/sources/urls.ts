@@ -3,14 +3,11 @@
 // becomes a link. Each ID is validated and each path segment encoded, and the built URL's host is checked
 // against the allowlist, so no input can change the host.
 //
-// The Slack permalink format (`/archives/<channel>/p<ts without the dot>`, plus `?thread_ts=…&cid=…` for a
-// reply) is **provisional until E-1** step 1 compares it with a copied link and `chat.getPermalink`.
+// E-1 verified Slack's direct message path and its `thread_ts` and `cid` parameters when linked in
+// thread context, including when the destination is the root itself.
 import { SourceGuardError } from './guards.ts';
 
 export const GITHUB_HOST = 'github.com';
-
-/** True until E-1 confirms the permalink format (plan §7.2). */
-export const SLACK_PERMALINK_FORMAT_PROVISIONAL = true;
 
 export interface UrlBuilderConfig {
   /** `<workspace>.slack.com` (config/sources.json). */
@@ -20,7 +17,7 @@ export interface UrlBuilderConfig {
 }
 
 export interface UrlBuilders {
-  /** A message's permalink; pass the thread's root ts for a reply. */
+  /** A message's permalink. Pass the root ts to open it in thread context. */
   slackPermalink(channelId: string, ts: string, threadTs?: string | null): string;
   pullRequest(number: number): string;
   pullRequestFiles(number: number): string;
@@ -79,8 +76,8 @@ export function createUrlBuilders(config: UrlBuilderConfig): UrlBuilders {
       check(CHANNEL_ID.test(channelId), 'Slack channel ID');
       check(SLACK_TS.test(ts), 'Slack ts');
       if (threadTs !== null) check(SLACK_TS.test(threadTs), 'Slack thread ts');
-      const reply = threadTs !== null && threadTs !== ts ? `?thread_ts=${threadTs}&cid=${channelId}` : '';
-      return verified(`https://${config.slackWorkspaceDomain}/archives/${channelId}/p${ts.replace('.', '')}${reply}`);
+      const thread = threadTs === null ? '' : `?thread_ts=${threadTs}&cid=${channelId}`;
+      return verified(`https://${config.slackWorkspaceDomain}/archives/${channelId}/p${ts.replace('.', '')}${thread}`);
     },
     pullRequest(number) {
       positive(number, 'PR number');

@@ -49,4 +49,4 @@ gitleaks dir --redact .
 gitleaks git --log-opts=--all --redact .
 ```
 
-The live integrations belong to Increment 2. If live AI analysis is enabled later, the LLM provider receives request data and may retain it. The Slack sandbox app’s revocation date is pending the sandbox setup. Record the agreed date before using its token.
+The live integrations belong to Increment 2. If live AI analysis is enabled later, the LLM provider receives request data and may retain it. The Slack sandbox app’s revocation date awaits confirmation from the workspace owner.

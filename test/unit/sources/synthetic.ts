@@ -121,7 +121,7 @@ export const PATCH = {
   added: '@@ -0,0 +1,1 @@\n+export const added = 1;',
 } as const;
 
-/** The permalink a Slack user would paste for a root (or, with threadTs, a reply). Provisional format. */
+/** A direct Slack permalink or, with threadTs, a permalink in thread context. */
 export const permalink = (channelId: string, messageTs: string, threadTs?: string, domain = DOMAIN): string =>
   `https://${domain}/archives/${channelId}/p${messageTs.replace('.', '')}${threadTs ? `?thread_ts=${threadTs}&cid=${channelId}` : ''}`;
 

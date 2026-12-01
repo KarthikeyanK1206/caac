@@ -103,12 +103,14 @@ export function createEvidence(deps: PipelineDeps) {
     if (ref.kind === 'slack_thread' || ref.kind === 'slack_msg') {
       const { channel, rootTs } = splitThread(subject);
       if (!allowed.has(channel)) return { ref, ...unavailable, openOriginal: null };
-      url = urls.slackPermalink(channel, ref.kind === 'slack_msg' ? ref.ts : rootTs, rootTs);
       let messages = fresh(subject) && cache.wholeThreads.get(subject.id) ? cache.threads.get(subject.id) : undefined;
       if (!messages) {
         const value = await refresh(subject, epoch);
         if (value?.kind === 'observed' && 'messages' in value) messages = value.messages;
       }
+      const messageTs = ref.kind === 'slack_msg' ? ref.ts : rootTs;
+      const inThread = messageTs !== rootTs || messages?.some((message) => message.ts !== rootTs);
+      url = urls.slackPermalink(channel, messageTs, inThread ? rootTs : null);
       if (messages) {
         const visible = messages.filter((message) => !isDeletedPlaceholder(message) && (ref.kind === 'slack_thread' || message.ts === ref.ts));
         if (visible.length > 0) {

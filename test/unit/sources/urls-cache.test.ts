@@ -4,28 +4,24 @@ import { createRawCache, createTtlCache, pullKey, threadKey } from '../../../ser
 import { createFakeClock } from '../../../server/sources/clock.ts';
 import { extractReferencedThreads } from '../../../server/sources/discovery.ts';
 import { SourceGuardError } from '../../../server/sources/guards.ts';
-import { createUrlBuilders, GITHUB_HOST, isAllowlistedUrl, SLACK_PERMALINK_FORMAT_PROVISIONAL } from '../../../server/sources/urls.ts';
+import { createUrlBuilders, GITHUB_HOST, isAllowlistedUrl } from '../../../server/sources/urls.ts';
 import { CH, DOMAIN, OWNER, REPO, ROOT, START, permalink, sha, ts } from './synthetic.ts';
 
 // Built per test, so each test fails on its own while the builders are stubs (tests first).
 const builders = () => createUrlBuilders({ slackWorkspaceDomain: DOMAIN, githubOwner: OWNER, githubRepo: REPO });
 
-describe('Slack permalinks (format provisional until E-1)', () => {
-  it('keeps the provisional marker until E-1 step 1', () => {
-    expect(SLACK_PERMALINK_FORMAT_PROVISIONAL).toBe(true);
-  });
-
-  it('builds a root permalink and a reply permalink', () => {
+describe('Slack permalinks', () => {
+  it('builds a direct root, a threaded root and a reply permalink', () => {
     const root = ts(ROOT.recent);
     expect(builders().slackPermalink(CH.alpha, root)).toBe(`https://${DOMAIN}/archives/${CH.alpha}/p${root.replace('.', '')}`);
     const reply = ts(ROOT.recent + 30);
     expect(builders().slackPermalink(CH.alpha, reply, root)).toBe(permalink(CH.alpha, reply, root));
-    expect(builders().slackPermalink(CH.alpha, root, root)).toBe(permalink(CH.alpha, root));
+    expect(builders().slackPermalink(CH.alpha, root, root)).toBe(permalink(CH.alpha, root, root));
   });
 
   it('round-trips through referenced-thread extraction', () => {
     const root = ts(ROOT.recent);
-    const links = [builders().slackPermalink(CH.alpha, root), builders().slackPermalink(CH.beta, ts(ROOT.beta + 5), ts(ROOT.beta))];
+    const links = [builders().slackPermalink(CH.alpha, root, root), builders().slackPermalink(CH.beta, ts(ROOT.beta + 5), ts(ROOT.beta))];
     expect(extractReferencedThreads([links.join(' ')], DOMAIN)).toEqual([
       { channelId: CH.alpha, rootTs: root },
       { channelId: CH.beta, rootTs: ts(ROOT.beta) },

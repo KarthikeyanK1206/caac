@@ -56,14 +56,17 @@ it('§14.76 refreshes current Slack evidence after TTL, including a deleted cite
   const browser = new Browser(h.app);
   await browser.login('alex');
   const messageRef = { kind: 'slack_msg' as const, channel: t.channelId, ts: fixtureTs(DEFAULT_RESET_AT, reply) };
+  const threadRef = { kind: 'slack_thread' as const, channel: t.channelId, rootTs: fixtureTs(DEFAULT_RESET_AT, root) };
+  const rootLink = async () => new URL((await browser.get(evidencePath(threadRef))).json().openOriginal.url);
+  expect((await rootLink()).searchParams.get('thread_ts')).toBe(threadRef.rootTs);
   expect((await browser.get(evidencePath(messageRef))).json()).toMatchObject({ availability: 'available', digestStatus: 'same' });
   h.control.clock.advance(120_000);
   h.control.timeline.deleteMessage({ channelId: t.channelId, id: reply });
   expect((await browser.get(evidencePath(messageRef))).json()).toMatchObject({ deleted: true, digestStatus: 'changed', excerpt: null });
+  expect((await rootLink()).search).toBe('');
   expect((await browser.get('/api/decisions/DEC-1')).json()).toMatchObject({ status: { flags: ['changed_since_analysis'] } });
   h.control.clock.advance(120_000);
   h.control.timeline.deleteMessage({ channelId: t.channelId, id: root });
-  const threadRef = { kind: 'slack_thread' as const, channel: t.channelId, rootTs: fixtureTs(DEFAULT_RESET_AT, root) };
   expect((await browser.get(evidencePath(threadRef))).json()).toMatchObject({ deleted: true, excerpt: null });
   const decision = (await browser.get('/api/decisions/DEC-1')).json();
   expect(decision).toMatchObject({ thread: { deleted: true }, allowedActions: expect.arrayContaining([expect.objectContaining({ action: 'set_status', enabled: true })]) });

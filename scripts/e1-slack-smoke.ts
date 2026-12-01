@@ -26,11 +26,33 @@ const scripted = new Set([
 ]);
 
 function summarize(message: NonNullable<Awaited<ReturnType<SlackReader['conversations']['history']>>['messages']>[number]) {
+  // Slack stores inline code formatting as backticks. Only emit text that matches the script after removing that formatting.
+  const text = message.text?.replaceAll('`', '').trim();
   return {
     ts: message.ts, user: message.user, edited: message.edited ? { ts: message.edited.ts, user: message.edited.user } : null,
     subtype: message.subtype, replyCount: message.reply_count,
     reactions: message.reactions?.map(({ name, users, count }) => ({ name, users, count })),
-    ...(message.text && scripted.has(message.text) ? { scriptedText: message.text } : {}),
+    ...(text && scripted.has(text) ? { scriptedText: text } : {}),
+  };
+}
+
+function comparePermalink(actual: string | undefined, expected: string, threaded: string, channel: string, rootTs: string) {
+  if (actual === expected) return { ok: true, matchesExpected: true };
+  if (actual === threaded) return { ok: true, matchesExpected: true, format: 'threaded_root' };
+  const link = actual ? URL.parse(actual) : null;
+  if (!link) return { ok: true, matchesExpected: false, validUrl: false };
+  const expectedLink = new URL(expected);
+  const thread = link.searchParams.get('thread_ts');
+  const channelParam = link.searchParams.get('cid');
+  return {
+    ok: true,
+    matchesExpected: false,
+    sameOrigin: link.origin === expectedLink.origin && !link.username && !link.password,
+    sameMessagePath: link.pathname === expectedLink.pathname,
+    threadTimestampMatchesRoot: thread === null ? null : thread === rootTs,
+    channelParameterMatches: channelParam === null ? null : channelParam === channel,
+    otherQueryParameterCount: [...link.searchParams.keys()].filter((key) => key !== 'thread_ts' && key !== 'cid').length,
+    hasFragment: link.hash !== '',
   };
 }
 
@@ -50,7 +72,8 @@ export async function slackSmoke(client: SlackReader, { step, channel, departed,
   if (step === 'departed') {
     if (!departed || !validChannel.test(departed) || channel === departed) throw new Error('Configure a distinct public #caac-e1-left channel ID.');
     const info = await read(() => client.conversations.info({ channel: departed }));
-    if (info.ok && info.data.channel?.name !== 'caac-e1-left') throw new Error('The departed channel must be #caac-e1-left.');
+    if (!info.ok) return { step, info };
+    if (info.data.channel?.name !== 'caac-e1-left') throw new Error('The departed channel must be #caac-e1-left.');
     const history = await read(() => client.conversations.history({ channel: departed, limit: 1 }));
     return { step, history: history.ok ? { ok: true, messageCount: history.data.messages?.length ?? 0 } : history };
   }
@@ -76,7 +99,9 @@ export async function slackSmoke(client: SlackReader, { step, channel, departed,
     step,
     history: history.ok ? { ok: true, hasMore: history.data.has_more, messages: history.data.messages?.map(summarize) } : history,
     replies: replies.ok ? { ok: true, hasMore: replies.data.has_more, messages: replies.data.messages?.map(summarize) } : replies,
-    permalink: link.ok ? { ok: true, matchesExpected: link.data.permalink === urls.slackPermalink(channel, rootTs!) } : link,
+    permalink: link.ok ? comparePermalink(
+      link.data.permalink, urls.slackPermalink(channel, rootTs), urls.slackPermalink(channel, rootTs, rootTs), channel, rootTs,
+    ) : link,
     author: author?.ok ? { id: author.data.user?.id, bot: author.data.user?.is_bot } : author,
   };
 }

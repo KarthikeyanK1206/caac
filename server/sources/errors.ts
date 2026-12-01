@@ -1,8 +1,7 @@
 // Error mapping (plan §8 step 6; design §4 `source_observation`, §5 stage 2, §10; X1, X7, X9).
 //
-// **Provisional until E-1** (plan §7.2): the Slack codes below are the ones design §4 and §5 expect.
-// E-1 records Slack's real responses for a deleted lone root, a deleted root with replies, a deleted
-// reply and a channel the bot was removed from; the table is then updated and this marker removed.
+// E-1 recorded `thread_not_found` and `message_not_found` after the lone root was deleted, and
+// `not_in_channel` after the bot lost access to the channel.
 //
 // Outcomes for the pipeline:
 //   deleted  — a thread- or message-level "not found": positive evidence of deletion; sets deleted_at,
@@ -12,16 +11,13 @@
 //   page_cap — the per-run page cap: Partial upstream, with the continuation (R2-6)
 import { GitHubSourceError, SlackSourceError, type GitHubErrorKind, type SlackErrorKind } from './ports.ts';
 
-/** True until E-1's recorded responses replace the expected codes below (plan §7.2). */
-export const SLACK_ERROR_TAXONOMY_PROVISIONAL = true;
-
 /** Our own code for the per-run page cap (not a Slack code). */
 export const PAGE_CAP_CODE = 'page_cap';
 
 /** Our own code for a refusal by the whitelist guard (not a Slack code). */
 export const NOT_WHITELISTED_CODE = 'not_whitelisted';
 
-/** Slack error codes by kind. Provisional until E-1. Unknown codes are failures (`transient`), never deletions. */
+/** Slack error codes by kind. Unknown codes are failures (`transient`), never deletions. */
 export const SLACK_ERROR_CODES: Readonly<Record<string, SlackErrorKind>> = {
   // Thread- or message-level "not found": the only deletion evidence (X7, X9).
   thread_not_found: 'deleted',

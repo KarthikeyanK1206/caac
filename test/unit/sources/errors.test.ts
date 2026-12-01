@@ -1,10 +1,9 @@
-// Error mapping (plan §8 step 6; §14.75 unit half; X7, X9). Provisional until E-1.
+// Error mapping (plan §8 step 6; §14.75 unit half; X7, X9).
 import { describe, expect, it } from 'vitest';
 import {
   classifySourceError,
   githubErrorFromHttpStatus,
   PAGE_CAP_CODE,
-  SLACK_ERROR_TAXONOMY_PROVISIONAL,
   slackError,
   slackErrorFromHttpStatus,
   slackErrorKind,
@@ -12,11 +11,7 @@ import {
 import { NOT_WHITELISTED_CODE, SourceGuardError } from '../../../server/sources/guards.ts';
 import { GitHubSourceError, SlackSourceError } from '../../../server/sources/ports.ts';
 
-describe('Slack error taxonomy (provisional until E-1)', () => {
-  it('keeps the provisional marker until E-1 records the real responses', () => {
-    expect(SLACK_ERROR_TAXONOMY_PROVISIONAL).toBe(true);
-  });
-
+describe('Slack error taxonomy', () => {
   it.each(['thread_not_found', 'message_not_found'])('%s is a deletion (positive evidence, X9)', (code) => {
     expect(slackErrorKind(code)).toBe('deleted');
     expect(classifySourceError(slackError(code))).toEqual({ outcome: 'deleted', port: 'slack', kind: 'deleted', code });

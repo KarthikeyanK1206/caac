@@ -1,7 +1,6 @@
 // The Slack port contract (plan §8 step 9): what every SlackPort adapter must do, whatever its backing.
 // The fixture adapter runs it now; the live adapter runs it in Increment 2 against the sandbox, given a
-// subject that names known content there. The deletion and channel-error expectations are provisional
-// until E-1 (plan §7.2).
+// subject that names known content there. Deletion and channel-error expectations follow E-1 (plan §7.2).
 import { describe, expect, it } from 'vitest';
 import { SlackSourceError, type SlackPort } from '../../../../server/sources/ports.ts';
 
@@ -106,20 +105,20 @@ export function describeSlackPortContract(name: string, make: () => SlackContrac
       expect(edited?.editedTs ?? '').toMatch(TS);
     });
 
-    it('a deleted lone root is a deletion (thread-level not found; E-1 step 4, provisional)', async () => {
+    it('a deleted lone root is a deletion (thread-level not found; E-1 step 4)', async () => {
       const s = await make();
       const error = await s.port.readThread(s.channel.id, s.deletedLoneRootTs, null).catch((e: unknown) => e);
       expect(error).toBeInstanceOf(SlackSourceError);
       expect((error as SlackSourceError).kind).toBe('deleted');
     });
 
-    it('a deleted reply is missing from a readable thread (E-1 step 3, provisional)', async () => {
+    it('a deleted reply is missing from a readable thread (E-1 step 3)', async () => {
       const s = await make();
       const messages = await readAll(s.port, (cursor) => s.port.readThread(s.channel.id, s.deletedReply.rootTs, cursor));
       expect(messages.map((m) => m.ts)).not.toContain(s.deletedReply.replyTs);
     });
 
-    it('an unreadable channel is a channel or access failure, never a deletion (X7; E-1 step 6, provisional)', async () => {
+    it('an unreadable channel is a channel or access failure, never a deletion (X7; E-1 step 6)', async () => {
       const s = await make();
       const error = await s.port.readHistory(s.unreadableChannelId, s.channel.range, null).catch((e: unknown) => e);
       expect(error).toBeInstanceOf(SlackSourceError);

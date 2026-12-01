@@ -1,8 +1,8 @@
 // The fixture Slack adapter (plan §8 step 2): channel history with oldest/latest bounds, **both inclusive**
 // (what conversations.history gives with `inclusive=true`), newest first, cursors and a configurable page
 // size; whole threads (root, then replies oldest first) read by any ts in the thread, as
-// conversations.replies does, with reactions and edits; deletions shaped as E-1 is expected to record them
-// (provisional); channel errors. Every call goes through the fixture gate (faults, barriers, counters,
+// conversations.replies does, with reactions and edits; deletions and channel errors observed in E-1.
+// Every call goes through the fixture gate (faults, barriers, counters,
 // latency). A cursor carries the last ts returned, so a mutation between pages neither duplicates nor
 // skips a message.
 import { slackError } from '../errors.ts';

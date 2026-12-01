@@ -31,6 +31,13 @@ describe('E-1 Slack smoke', () => {
     expect(await slackSmoke(client, { ...input, step: 'departed', departed: 'C000002' })).toMatchObject({ history: { ok: true } });
     expect(client.conversations.history).toHaveBeenCalledExactlyOnceWith({ channel: 'C000002', limit: 1 });
   });
+  it('reports a departed channel lookup failure without reading channel history', async () => {
+    const client = reader('caac-e1-left');
+    client.conversations.info.mockRejectedValueOnce(new Error('Lookup failed'));
+    const result = await slackSmoke(client, { ...input, step: 'departed', departed: 'C000002' });
+    expect(result).toEqual({ step: 'departed', info: { ok: false, error: 'transport_error' } });
+    expect(client.conversations.history).not.toHaveBeenCalled();
+  });
   it('reports only scripted text and calls only the five allowed methods', async () => {
     const client = reader();
     const result = await slackSmoke(client, input);
@@ -39,6 +46,40 @@ describe('E-1 Slack smoke', () => {
     expect(JSON.stringify(result)).not.toContain('private canary');
     expect(client.conversations.history).toHaveBeenCalledExactlyOnceWith({ channel: input.channel, limit: 15 });
     expect(client.users.info).toHaveBeenCalledExactlyOnceWith({ user: 'U001' });
+  });
+  it('recognizes the scripted edit inside Slack code formatting without exposing other message text', async () => {
+    const client = reader();
+    client.conversations.replies.mockResolvedValueOnce({ ok: true, messages: [
+      { ts: input.rootTs!, user: 'U001', text: '`E-1 check: this is a root message.` (edited)' },
+      { ts: '1764061201.000000', user: 'U002', text: '`private formatted canary`' },
+    ] });
+    const result = await slackSmoke(client, input);
+    expect(result).toMatchObject({ replies: { messages: [
+      { scriptedText: 'E-1 check: this is a root message. (edited)' },
+      { user: 'U002' },
+    ] } });
+    expect(JSON.stringify(result)).not.toContain('private formatted canary');
+  });
+  it('describes differences in the Slack permalink without printing query values', async () => {
+    const client = reader();
+    client.chat.getPermalink.mockResolvedValueOnce({
+      ok: true,
+      permalink: 'https://example.slack.com/archives/C000001/p1764061200000000?thread_ts=1764061200.000000&cid=C000001&key=private-value',
+    });
+    const result = await slackSmoke(client, input);
+    expect(result).toMatchObject({ permalink: {
+      ok: true, matchesExpected: false, sameOrigin: true, sameMessagePath: true,
+      threadTimestampMatchesRoot: true, channelParameterMatches: true, otherQueryParameterCount: 1, hasFragment: false,
+    } });
+    expect(JSON.stringify(result)).not.toContain('private-value');
+  });
+  it('matches the threaded root permalink observed in the sandbox', async () => {
+    const client = reader();
+    client.chat.getPermalink.mockResolvedValueOnce({
+      ok: true,
+      permalink: 'https://example.slack.com/archives/C000001/p1764061200000000?thread_ts=1764061200.000000&cid=C000001',
+    });
+    expect(await slackSmoke(client, input)).toMatchObject({ permalink: { ok: true, matchesExpected: true, format: 'threaded_root' } });
   });
   it('makes at most 30 reads and records Retry-After at the first 429', async () => {
     const client = reader();

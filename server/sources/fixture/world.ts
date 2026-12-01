@@ -4,9 +4,9 @@
 // Modeling choices (behave like the live services in every way the design relies on):
 // - An item timed after the clock (a message, a PR) isn't visible yet, as live services never return
 //   the future.
-// - Deletions are shaped as E-1 is expected to record them (provisional): a deleted reply disappears;
-//   a deleted lone root disappears (reads get thread_not_found); a deleted root with replies becomes a
-//   "tombstone" placeholder, and disappears once its last reply is gone.
+// - E-1 observed that deleted replies disappear, a deleted lone root returns thread_not_found,
+//   and a deleted root with replies becomes a "tombstone" placeholder. The fixture also removes that
+//   placeholder when the last reply is gone.
 // - A PR's base is the default branch at reset time (its fork point); its head is that base plus the
 //   PR's head files. A push replaces the head files (the head becomes fork point + the given files) and
 //   regenerates the patches; a merge into the default branch writes the PR's changes onto it.

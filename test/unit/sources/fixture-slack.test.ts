@@ -1,5 +1,5 @@
 // The fixture Slack adapter (plan §8 step 2) and the fixture-control interface it implements: timeline,
-// faults, barriers, counters, latency. Deletion shapes are provisional until E-1.
+// faults, barriers, counters, latency. Deletion shapes follow E-1.
 import { describe, expect, it } from 'vitest';
 import { SlackSourceError, type SlackMessage } from '../../../server/sources/ports.ts';
 import { CH, DAY, HOUR, ROOT, START, U, ref, ts } from './synthetic.ts';
@@ -165,7 +165,7 @@ describe('timeline mutations', () => {
     expect(() => control.timeline.postMessage({ channelId: CH.missing, id: ref(-5), user: U.one, text: 'x', threadRoot: null })).toThrow();
   });
 
-  describe('deletions (shaped as E-1 is expected to record them; provisional)', () => {
+  describe('deletions observed in E-1', () => {
     it('a deleted reply is missing from a readable thread', async () => {
       const { slack, control } = makeTestbed();
       control.timeline.deleteMessage({ channelId: CH.alpha, id: ref(ROOT.recent + 60) });
