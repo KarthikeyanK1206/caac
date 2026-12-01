@@ -2,7 +2,7 @@
 // may use rules/ (SM tables, availability; X-4) and never sources, llm or commands. http reads item DTOs
 // here; the pipeline reads its run inputs here. WP4 implements; WP0 fixes the signatures.
 import type { Clock } from '#shared/clock.ts';
-import type { AppMode, EntityType, PrState, QueueItemType, QueueTab, SubjectKind, Variant } from '#shared/enums.ts';
+import type { AppMode, EntityType, HttpMethod, PrState, QueueItemType, QueueTab, SubjectKind, Variant } from '#shared/enums.ts';
 import { ENTITY_TYPES } from '#shared/enums.ts';
 import type { HistoryEvent } from '#shared/dto/history.ts';
 import type { AdminState } from '#shared/dto/admin.ts';
@@ -33,7 +33,7 @@ export interface TaskComponent {
   readonly name: string;
   readonly mappingVersion: number;
   readonly paths: readonly string[];
-  readonly endpoints: ReadonlyArray<{ readonly method: string; readonly pathTemplate: string; readonly responseIdentifiers: readonly string[] }>;
+  readonly endpoints: ReadonlyArray<{ readonly method: HttpMethod; readonly pathTemplate: string; readonly responseIdentifiers: readonly string[] }>;
   /** verified_version = mapping_version and not outdated (R2-16, K-2). */
   readonly verified: boolean;
   readonly outdated: boolean;

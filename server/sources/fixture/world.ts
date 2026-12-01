@@ -150,9 +150,10 @@ function build(scenario: FixtureScenario, resetAt: string, permalink: Permalink)
   const { repo } = scenario.github;
   const mainFiles = new Map(Object.entries(scenario.github.mainFiles));
   const snapshots = new Map<string, ReadonlyMap<string, string>>([[repo.headSha, new Map(mainFiles)]]);
+  const forkFiles = new Map(Object.entries(scenario.github.forkFiles ?? scenario.github.mainFiles));
   const prs = new Map<number, Pr>();
   for (const p of scenario.github.prs) {
-    const base = new Map(mainFiles);
+    const base = new Map(forkFiles);
     const files: PullFile[] = p.files.map((f) => ({ ...f }));
     snapshots.set(p.headSha, headSnapshot(base, files, scenario.github.prFiles[p.number] ?? {}));
     prs.set(p.number, {
@@ -248,6 +249,7 @@ export function createFixtureWorld(
     number: pr.number,
     title: pr.title,
     state: pr.state,
+    createdAt: pr.createdAt,
     updatedAt: pr.updatedAt,
     authorLogin: pr.author,
     body: pr.body,

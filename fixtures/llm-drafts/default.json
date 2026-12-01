@@ -136,7 +136,7 @@
         "next_actions": [
           "review_pr"
         ],
-        "cited_ids": []
+        "cited_ids": ["<pr:G>"]
       }
     }
   ],

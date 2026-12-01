@@ -20,6 +20,7 @@ export interface PullSummary {
 }
 
 export interface PullDetail extends PullSummary {
+  readonly createdAt?: string;
   readonly body: string;
   readonly headSha: string;
   /** The base branch the PR targets or was merged into (UD-20, X8). */

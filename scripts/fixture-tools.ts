@@ -406,7 +406,7 @@ export function loadLlmDrafts(dir = FIXTURES_DIR): LlmDrafts {
   return { defaults, variants: new Map(sets.filter((x) => x.variant !== 'none').map((x) => [x.variant, x])) };
 }
 
-const REF = /^<(msg|change|citation|uncertain):([^>]+)>$/;
+const REF = /^<(msg|change|citation|uncertain|pr):([^>]+)>$/;
 
 /** Every symbolic reference a draft set uses. */
 export function draftRefsIn(set: LlmDraftSet): string[] {
@@ -489,6 +489,7 @@ function resolveExplain(s: Scenario, drafts: LlmDrafts, raw: unknown, variant: V
     const m = REF.exec(ref);
     if (!m) throw new DraftResolutionError('unresolved_ref', `${slot}: ${ref} is not a reference`);
     const [, kind, name] = m as unknown as [string, string, string];
+    if (kind === 'pr' && name === pr?.key) return input.pr.id;
     if (kind === 'change') return unique(input.changed_elements.filter((e) => e.old === name || e.new === name), ref).id;
     if (kind === 'citation') return unique(input.citations.filter((c) => c.excerpt.includes(name)), ref).id;
     if (kind === 'uncertain') return unique(input.uncertain_reads.filter((r) => r.excerpt.includes(name)), ref).id;

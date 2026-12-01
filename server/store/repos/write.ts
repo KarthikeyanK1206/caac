@@ -13,7 +13,7 @@ type Fields = Readonly<Record<string, Value | undefined>>;
 const VERSIONED = new Set(['component', 'decision', 'pr_link', 'review_item', 'catchup_state']);
 
 export interface WriteRepo {
-  setSetting(key: 'mode' | 'variant' | 'reset_epoch' | 'study_persona_id', value: string | null): void;
+  setSetting(key: 'mode' | 'variant' | 'reset_epoch' | 'study_persona_id' | 'reset_at', value: string | null): void;
 
   insertComponent(row: { id: string; name: string; mappingVersion: number; at: string }): void;
   /** Update columns by name; bumps `version`. Returns the new version. */

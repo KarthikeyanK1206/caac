@@ -5,6 +5,7 @@ import type { LimitsConfig, RosterConfig } from '#shared/config.ts';
 import type { RouteName } from '#shared/routes.ts';
 import type { SessionPayload } from '#shared/session.ts';
 import type { AdminCommands } from '../commands/human-api.ts';
+import type { Pipeline } from '../pipeline/index.ts';
 import type { Queries } from '../queries/api.ts';
 
 export interface AppConfig {
@@ -30,6 +31,7 @@ export interface AppDeps {
   readonly clock: Clock;
   readonly queries: Queries;
   readonly admin: AdminCommands;
+  readonly pipeline?: Pipeline;
   readonly config: AppConfig;
   /** Where log lines go; defaults to stdout. Tests capture it. */
   readonly logStream?: { write(line: string): void };

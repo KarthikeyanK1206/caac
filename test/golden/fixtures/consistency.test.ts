@@ -10,6 +10,7 @@ import { fixtureTs } from '#shared/fixtures/time.ts';
 import { messageDigests as wp1MessageDigests } from '../../../server/sources/digests.ts';
 import { threadFingerprint as wp1ThreadFingerprint } from '../../../server/sources/fingerprints.ts';
 import { PROMPT_VERSIONS } from '../../../server/llm/prompts/index.ts';
+import { createGoldenHarness, reportKeys } from '../harness/index.ts';
 import { expandPermalinks } from '../../../server/sources/fixture/world.ts';
 import {
   applyGithubPatch,
@@ -22,6 +23,7 @@ import {
   loadLlmDrafts,
   loadScenario,
   mainAtReset,
+  materializeLlmFixtures,
   messageDigest,
   permalinkTokens,
   prByKey,
@@ -47,9 +49,9 @@ function filesUnder(dir: string): string[] {
 }
 
 describe('the fixture tree', () => {
-  it('holds exactly the scenario files (plan §5.1 layout; LLM outputs are drafts until keys exist)', () => {
+  it('holds the scenario files, drafts and replay fixtures', () => {
     const top = readdirSync(FIXTURES_DIR).sort();
-    expect(top).toEqual(['README.md', 'baselines', 'llm-drafts', 'scenario']);
+    expect(top).toEqual(['README.md', 'baselines', 'llm', 'llm-drafts', 'scenario', 'variants']);
     const slack = readdirSync(join(FIXTURES_DIR, 'scenario/slack')).sort();
     expect(slack).toEqual(['T1.json', 'T2.json', 'T3.json', 'T4a.json', 'T4b.json', 'T5.json', 'channels.json']);
     expect(readdirSync(join(FIXTURES_DIR, 'scenario/github/prs')).sort()).toEqual(['A.json', 'B.json', 'C.json', 'D.json', 'E.json', 'F.json', 'G.json']);
@@ -425,8 +427,24 @@ describe('LLM output drafts (fixtures/llm-drafts; plan §13.1 "LLM outputs")', (
     expect(threadByKey(s, 'T2').messages[1]!.user).toBe(fixturePersona('sam').slackUserId);
   });
 
-  it.todo('[awaits WP5] report keys: fixtures/llm and fixtures/variants are exactly what a report-keys run materializes (node scripts/fixture-tools.ts materialize), so keys come from the real input builders');
-  it.todo('[awaits WP5] every base-scenario LLM call (catch-ups for every task, scan, variants 5a and 5b) has a fixture, and no fixture is orphaned');
+  it('materializes the checked-in replay fixtures from the real request builders without orphan files', async () => {
+    const materialized = materializeLlmFixtures(s, drafts, await reportKeys(createGoldenHarness));
+    const expected = [
+      ...materialized.fixtures.map((f) => ({ path: `llm/${f.task}/${f.requestKey}.json`, value: f })),
+      ...materialized.variants.map((v) => ({ path: `variants/${v.variant}.json`, value: v })),
+    ];
+    const actual = ['llm', 'variants'].flatMap((dir) => readdirSync(join(FIXTURES_DIR, dir), { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.json'))
+      .map((entry) => relative(FIXTURES_DIR, join(entry.parentPath, entry.name))));
+    expect(actual.sort()).toEqual(expected.map((entry) => entry.path).sort());
+    for (const entry of expected) expect(JSON.parse(readFileSync(join(FIXTURES_DIR, entry.path), 'utf8'))).toEqual(entry.value);
+  });
+
+  it('replays every base-scenario and variant provider call from the checked-in fixtures', async () => {
+    const draftCalls = await reportKeys(createGoldenHarness);
+    const replayCalls = await reportKeys((options) => createGoldenHarness({ ...options, llm: 'fixture' }));
+    expect(replayCalls.map((call) => [call.variant, call.requestKey])).toEqual(draftCalls.map((call) => [call.variant, call.requestKey]));
+  });
 });
 
 describe('alignment with the other lanes', () => {
@@ -502,7 +520,7 @@ describe('5b scenario amendment (UD-30, docs/plans/wp7-5b-amendment-draft.md)', 
     expect(v.extract_decisions).toEqual([]);
     expect(v.explain_impact).toEqual([]);
     expect(v.judge_link.map((p) => `${p.thread}×${p.pr}:${p.agreement}`)).toEqual(['T5×G:implements']);
-    expect(drafts.defaults.explain_impact.find((d) => d.pr === 'G')?.output).toMatchObject({ next_actions: ['review_pr'], cited_ids: [] });
+    expect(drafts.defaults.explain_impact.find((d) => d.pr === 'G')?.output).toMatchObject({ next_actions: ['review_pr'], cited_ids: ['<pr:G>'] });
   });
 
   it('PR-F\'s title, body and patch never name /orders or OrderHistory, so it stays Excluded for #4 (S-4 unchanged)', () => {

@@ -1,10 +1,14 @@
 // The golden harness's own helpers (plan §13.2): the fixture personas, Alex's tasks, the report-keys
 // procedure, and the not-yet-wired factory. The smoke test runs a real reset against WP4's store.
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { RunSnapshot } from '#shared/dto/runs.ts';
 import { fixturePersona, fixturePersonas, loadScenario, studyPersonaId, tasksOf, type RecordedLlmCall } from '../../../scripts/fixture-tools.ts';
+import { Browser } from '../../api/harness.ts';
 import { harness as commandsHarness, ok } from '../../commands/harness.ts';
-import { createGoldenHarness, HarnessNotWiredError, REPORT_KEYS_VARIANTS, reportKeys, type GoldenHarness, type HarnessOptions } from './index.ts';
+import { createGoldenHarness, REPORT_KEYS_VARIANTS, reportKeys, type GoldenHarness, type HarnessOptions } from './index.ts';
 
 const scenario = loadScenario();
 
@@ -29,9 +33,41 @@ describe('fixture personas (A-5, A-8)', () => {
 });
 
 describe('createGoldenHarness', () => {
-  it('says plainly that it waits for WP5\'s composition root', async () => {
-    await expect(createGoldenHarness()).rejects.toBeInstanceOf(HarnessNotWiredError);
-    await expect(createGoldenHarness()).rejects.toThrow('[awaits WP5]');
+  it('boots the real fixture-mode server through the composition root', async () => {
+    const harness = await createGoldenHarness();
+    try {
+      const response = await harness.app.inject('/api/health');
+      expect(response.json()).toMatchObject({ ok: true, mode: 'fixture' });
+    } finally {
+      await harness.close();
+    }
+  });
+
+  it('preserves the fixture reset clock across a restart while old run snapshots expire', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'caac-fixture-restart-'));
+    try {
+      const harness = await createGoldenHarness({ databaseFile: join(dir, 'app.sqlite') });
+      try {
+        const run = await harness.catchup('alex', 1);
+        const rootTs = harness.queries.getCurrentDecisionVersions()[0]!.rootTs;
+        const epoch = harness.epoch();
+        harness.control.clock.advance(3_600_000);
+        await harness.restart();
+        expect(harness.epoch()).toBe(epoch);
+        const browser = new Browser(harness.app);
+        await browser.login('alex');
+        expect((await browser.get(`/api/runs/${run.runId}`)).statusCode).toBe(404);
+        expect(harness.queries.getCatchupView('alex', 1, harness.control.clock.now()).runId).toBe(run.runId);
+        await harness.scan('alex');
+        const decisions = harness.queries.getCurrentDecisionVersions();
+        expect(decisions.filter((row) => row.decisionId === 'DEC-1')).toMatchObject([{ rootTs, versionNo: 1 }]);
+        expect(decisions).toHaveLength(3);
+      } finally {
+        await harness.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('smoke: reset loads the fixture baseline (three mappings, task links #1, #2 and #4, DEC-1 Confirmed by Priya on version 1) and leaves the ops tables alone', () => {

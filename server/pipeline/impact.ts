@@ -1,0 +1,142 @@
+import type { ImpactUncertainReason } from '#shared/enums.ts';
+import { buildExplainImpactInput } from '../llm/inputs/explainImpact.ts';
+import { cardIdFor } from '../queries/cards.ts';
+import type { TaskComponent } from '../queries/api.ts';
+import { findCitations, type ComponentFile } from '../rules/citations.ts';
+import { assessImpact } from '../rules/classification.ts';
+import { citableEndpoints, citableFields, changedIdentifiers, contractDiff, contractDiffDigest, diffOperation, hunkDigest, operationChanged } from '../rules/contractDiff.ts';
+import { factKey } from '../rules/factKey.ts';
+import { effectiveRulesVersion } from '../rules/rulesVersion.ts';
+import { relevance } from '../rules/relevance.ts';
+import { componentSubject, prSubject } from '../rules/subjects.ts';
+import { pullKey } from '../sources/cache.ts';
+import { classifySourceError } from '../sources/errors.ts';
+import { observeComponent, observePull } from '../sources/subjects.ts';
+import { observe, publish, type PipelineDeps } from './context.ts';
+import type { ActiveRun } from './runs.ts';
+
+export async function loadPull(deps: PipelineDeps, run: ActiveRun, number: number) {
+  const observation = await observe(deps, run, prSubject(number), () =>
+    observePull(deps.github, number, { workspaceDomain: deps.sources.slack.workspaceDomain }));
+  if (!observation) return null;
+  const { value, observationNo } = observation;
+  deps.cache.pulls.set(pullKey(number), { pull: value.pull, files: value.files });
+  const path = deps.sources.github.contractPath;
+  const file = value.files.find((entry) => entry.path === path || entry.previousPath === path) ?? null;
+  let diff;
+  try {
+    const head = file === null || file.status === 'removed' ? null : await deps.github.getFileAtRef(file.path, value.pull.headSha);
+    diff = await contractDiff({ file, headText: head?.content ?? null });
+  } catch (error) {
+    if (classifySourceError(error) === null) throw error;
+    run.reasons.add('github_unreachable');
+    diff = { status: 'uncertain', reason: 'patch_missing', externalRefs: [] } as const;
+  }
+  run.check();
+  return { ...value, observationNo, diff };
+}
+export type AnalyzedPull = NonNullable<Awaited<ReturnType<typeof loadPull>>>;
+
+export async function loadComponent(deps: PipelineDeps, run: ActiveRun, component: TaskComponent) {
+  const subject = componentSubject(component.id);
+  const observation = await observe(deps, run, subject, () => observeComponent(deps.github, component.paths));
+  if (!observation) return null;
+  const { value, observationNo } = observation;
+  const captured = [{ subject, observationNo }];
+  if (value.missingPaths.length > 0) {
+    publish(deps, run, { mappingsOutdated: [{ componentId: component.id, reason: 'Mapped path is missing at the default branch head.' }] }, captured);
+  }
+  const files: ComponentFile[] = [];
+  for (const entry of value.files) {
+    run.check();
+    if (entry.blobSha === null) continue;
+    try {
+      const file = await deps.github.getFileAtRef(entry.path, value.headSha);
+      if (!file || file.blobSha !== entry.blobSha) {
+        run.reasons.add('github_unreachable');
+        return null;
+      }
+      files.push(file);
+    } catch (error) {
+      if (classifySourceError(error) === null) throw error;
+      run.reasons.add('github_unreachable');
+      return null;
+    }
+  }
+  run.check();
+  return { component, headSha: value.headSha, files, captured, missingPaths: value.missingPaths };
+}
+export type AnalyzedComponent = NonNullable<Awaited<ReturnType<typeof loadComponent>>>;
+
+export function matchImpact(pull: AnalyzedPull, files: AnalyzedComponent) {
+  const { component } = files;
+  const operations = component.endpoints.map((endpoint) => diffOperation(pull.diff, endpoint));
+  const citations = new Map<string, ReturnType<typeof findCitations>['citations'][number]>();
+  const uncertainReads = new Map<string, ReturnType<typeof findCitations>['uncertainReads'][number]>();
+  const changes = operations.flatMap((op, index) => {
+    if (op.status !== 'diffed') return [];
+    const found = findCitations({
+      files: files.files, componentSha: files.headSha,
+      responseIdentifiers: component.endpoints[index]!.responseIdentifiers,
+      fields: citableFields(op.changes), endpoints: citableEndpoints([op]),
+    });
+    for (const citation of found.citations) citations.set(JSON.stringify([citation.field, citation.ref]), citation);
+    for (const read of found.uncertainReads) uncertainReads.set(JSON.stringify([read.field, read.ref]), read);
+    return op.changes.map((change) => ({
+      ...change,
+      ref: { kind: 'contract_op' as const, sha: pull.pull.headSha, method: op.operation.method, path: op.operation.pathTemplate },
+    }));
+  });
+  const label = relevance({
+    pr: { ...pull.pull, files: pull.files }, component: { ...component, sources: files.files },
+    contract: { status: pull.diff.status, mappedOperationChanged: operations.some(operationChanged) },
+    changedIdentifiers: changedIdentifiers(pull.diff),
+    mappingVerified: component.verified && files.missingPaths.length === 0, llmFallbackOnly: false,
+  });
+  if (label.label === 'excluded') return null;
+  const endpoint = (operations.find(operationChanged) ?? operations[0])?.operation;
+  if (!endpoint) return null;
+  return { pull, files, operations, endpoint, relevance: label, changes, citations: [...citations.values()], uncertainReads: [...uncertainReads.values()] };
+}
+export type ImpactMatch = NonNullable<ReturnType<typeof matchImpact>>;
+
+export async function draftImpact(deps: PipelineDeps, run: ActiveRun, match: ImpactMatch) {
+  run.check();
+  const { pull, files, endpoint, operations, changes, citations, uncertainReads } = match;
+  const pr = pull.pull;
+  const component = files.component;
+  const key = factKey({
+    contractDiffDigest: contractDiffDigest(operations), hunkDigest: hunkDigest(pull.diff),
+    componentBlobShas: files.files, mappingVersion: component.mappingVersion, rulesVersion: effectiveRulesVersion(deps.rules),
+  });
+  const facts = assessImpact({ operations, citations, uncertainReads });
+  const reasons: ImpactUncertainReason[] = [...facts.uncertainReasons];
+  const built = buildExplainImpactInput({
+    endpoint: { method: endpoint.method, path: endpoint.pathTemplate }, component, pr,
+    changedElements: changes.map((change, i) => ({ ...change, ref: String(i) })),
+    citations: citations.map((citation, i) => ({ ...citation, ref: String(i), content: files.files.find((f) => f.path === citation.path)!.content })),
+    uncertainReads: uncertainReads.map((read, i) => ({ ...read, ref: String(i), content: files.files.find((f) => f.path === read.path)!.content })),
+  }, deps.rules.citations);
+  const prepared = deps.llm.prepare(built);
+  const existing = deps.queries.getReadyAssessment(pr.number, component.id, key);
+  const reusable = existing?.hasExplanation && existing.promptVersion === prepared.promptVersion && existing.model === prepared.model;
+  const result = reusable ? null : await deps.llm.call(built, { runId: run.snapshot.runId, signal: run.controller.signal });
+  run.check();
+  if (result?.status === 'budget_paused') {
+    run.budgetPaused();
+    reasons.push('budget_paused');
+  }
+  if (result?.status === 'failed') reasons.push('explanation_invalid');
+  const out = result?.status === 'ok' ? result.output : null;
+  const applied = publish(deps, run, { assessments: [{
+    prNumber: pr.number, componentId: component.id, factKey: key, prHeadSha: pr.headSha,
+    mappingVersion: component.mappingVersion, status: result?.status === 'failed' ? 'failed' : 'ready',
+    relevance: { label: match.relevance.label, signals: match.relevance.signals }, changedElements: changes, citations,
+    uncertainReads, uncertainReasons: reasons, explanation: out?.explanation ?? null, nextActions: out?.next_actions ?? [],
+    promptVersion: prepared.promptVersion, model: prepared.model, prObservationNo: pull.observationNo,
+  }] }, files.captured);
+  if (!applied) return;
+  run.cardIds.push(cardIdFor(pr.number, component.id));
+  run.assessmentIds.push(applied.assessmentIds[0]!);
+  run.snapshot.cards = [...deps.queries.getCards(run.personaId, run.snapshot.taskId!, run.cardIds, deps.clock.now())];
+}

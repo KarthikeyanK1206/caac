@@ -1,6 +1,4 @@
-# Skeleton for E-6 and the Increment 1 deploy (design §3 deployment; PC §4.3).
-# NOT BUILDABLE YET: server/main.ts arrives with E-6's hello-world (plus the volume-marker boot check)
-# and WP5; fixtures/ holds only a README until WP7.
+# Increment 1 fixture-mode image (design §3).
 FROM node:24-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./

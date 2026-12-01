@@ -22,8 +22,9 @@ export interface FixtureScenario {
     readonly repo: RepoFixture;
     readonly issues: IssuesFixture;
     readonly prs: readonly PrFixture[];
-    /** The default branch's file contents at reset time, by path (files/main/<path>). */
+    /** The default branch’s post-merge file contents at reset time, by path. */
     readonly mainFiles: Readonly<Record<string, string>>;
+    readonly forkFiles?: Readonly<Record<string, string>>;
     /** Each PR's head file contents, by PR number then path (files/pr-<n>/<path>). */
     readonly prFiles: Readonly<Record<number, Readonly<Record<string, string>>>>;
   };
@@ -60,6 +61,7 @@ export function parseFixtureScenario(input: unknown): FixtureScenario {
   const prsIn = Array.isArray(raw.github?.prs) ? (raw.github.prs as unknown[]) : [];
   const prs = prsIn.map((p, i) => parse(prFixtureSchema, p, `github PR fixture #${i + 1}`)).filter((p) => p !== null);
   const mainFiles = (raw.github?.mainFiles ?? {}) as Record<string, string>;
+  const forkFiles = raw.github?.forkFiles as Record<string, string> | undefined;
   const prFiles = (raw.github?.prFiles ?? {}) as Record<number, Record<string, string>>;
   if (problems.length > 0 || !channels || !repo || !issues) throw new FixtureScenarioError(problems.length > 0 ? problems : ['missing parts']);
 
@@ -130,6 +132,6 @@ export function parseFixtureScenario(input: unknown): FixtureScenario {
   if (problems.length > 0) throw new FixtureScenarioError(problems);
   return {
     slack: { channels, threads },
-    github: { repo, issues, prs, mainFiles: { ...mainFiles }, prFiles: { ...prFiles } },
+    github: { repo, issues, prs, mainFiles: { ...mainFiles }, prFiles: { ...prFiles }, ...(forkFiles ? { forkFiles: { ...forkFiles } } : {}) },
   };
 }

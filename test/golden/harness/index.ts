@@ -3,16 +3,18 @@
 // fixture-control interface, the fixture or draft LLM provider, call counters and captured logs.
 // Assertions use the item DTOs from queries/, the same ones the API returns. Test-only scenario changes
 // go through the timeline API or scripted LLM outputs; nothing live is recorded (R2-13).
-//
-// WP5 wires createGoldenHarness() to server/main.ts. Until then it rejects with HarnessNotWiredError,
-// and every golden test of tiers A–E is an `it.todo('[awaits WP5] …')`.
+import type { FastifyInstance } from 'fastify';
+import { createApplication } from '../../../server/main.ts';
+import { createFakeClock } from '../../../server/sources/clock.ts';
+import { ACCESS_CODE, ADMIN_CODE } from '../../api/harness.ts';
+import { DraftLlmProvider } from './draftProvider.ts';
 import type { LimitsConfig } from '#shared/config.ts';
 import type { RunSnapshot } from '#shared/dto/runs.ts';
 import type { LlmTask, Variant } from '#shared/enums.ts';
 import type { HumanCommands, HumanContext } from '../../../server/commands/human-api.ts';
 import type { Queries } from '../../../server/queries/api.ts';
 import type { FixtureControl } from '../../../server/sources/fixture/control.ts';
-import { fixturePersonas, loadScenario, tasksOf, type RecordedLlmCall, type Scenario } from '../../../scripts/fixture-tools.ts';
+import { fixturePersonas, loadLlmDrafts, loadScenario, tasksOf, type RecordedLlmCall, type Scenario } from '../../../scripts/fixture-tools.ts';
 
 /** The fake clock at reset unless a test says otherwise. Fixture times are offsets from it. */
 export const DEFAULT_RESET_AT = '2026-11-30T09:00:00.000Z';
@@ -59,6 +61,7 @@ export interface RunHandle {
 }
 
 export interface GoldenHarness {
+  readonly app: FastifyInstance;
   readonly scenario: Scenario;
   /** Timeline mutations, faults, barriers, call counters and the fake clock (WP0's fixture control). */
   readonly control: FixtureControl;
@@ -84,17 +87,101 @@ export interface GoldenHarness {
   close(): Promise<void>;
 }
 
-export class HarnessNotWiredError extends Error {
-  constructor() {
-    super('[awaits WP5] the golden harness needs the composition root (server/main.ts)');
-    this.name = 'HarnessNotWiredError';
-  }
-}
-
 export type HarnessFactory = (options?: HarnessOptions) => Promise<GoldenHarness>;
 
-export const createGoldenHarness: HarnessFactory = async () => {
-  throw new HarnessNotWiredError();
+export const createGoldenHarness: HarnessFactory = async (options = {}) => {
+  const scenario = loadScenario();
+  const draft = options.llm === 'drafts' ? new DraftLlmProvider(scenario, loadLlmDrafts()) : null;
+  const clock = createFakeClock(options.resetAt ?? DEFAULT_RESET_AT);
+  const recorded: RecordedLlmCall[] = [];
+  const lines: string[] = [];
+  const scripts: Array<{ entry: ScriptedLlmOutput; left: number }> = [];
+  const build = () => createApplication({
+    databaseFile: options.databaseFile ?? ':memory:',
+    clock, latency: false, variant: options.variant ?? 'none', studyPersonaId: options.studyPersona ?? null,
+    ...(options.limits ? { limits: options.limits } : {}),
+    http: { accessCode: ACCESS_CODE, adminCode: ADMIN_CODE, cookieSecret: 'x'.repeat(40) },
+    logStream: { write: (line) => lines.push(line) },
+    provider: (fixture) => {
+      const delegate = draft ?? fixture;
+      return {
+        name: delegate.name,
+        async complete(request) {
+          const variant = runtime.queries.getSettings().variant;
+          recorded.push({ task: request.task, requestKey: request.requestKey, promptVersion: request.promptVersion, model: request.model, input: request.input, variant });
+          const scripted = scripts.find(({ entry, left }) => left > 0 && entry.task === request.task && entry.match(request.input));
+          if (scripted) {
+            scripted.left--;
+            const output = typeof scripted.entry.output === 'function' ? scripted.entry.output(request.input) : scripted.entry.output;
+            return { output, usage: { inputTokens: 0, outputTokens: 0 }, latencyMs: 0 };
+          }
+          draft?.setVariant(variant);
+          return delegate.complete(request);
+        },
+      };
+    },
+  });
+  let runtime = build();
+  await runtime.app.ready();
+  function handle(personaId: string, result: ReturnType<typeof runtime.pipeline.startScan>): RunHandle {
+    if (!result.ok) throw new Error(`Run admission failed (${result.code}): ${result.message}`);
+    const { runId } = result.value;
+    const snapshot = () => {
+      const state = runtime.pipeline.snapshot(personaId, runId);
+      if (!state) throw new Error(`Run ${runId} has no snapshot.`);
+      return state;
+    };
+    return {
+      runId, snapshot,
+      async finished() {
+        for (;;) {
+          const state = snapshot();
+          if (state.status !== 'running') return state;
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        }
+      },
+    };
+  }
+  const harness: GoldenHarness = {
+    get app() { return runtime.app; },
+    scenario,
+    get control() {
+      const fixture = runtime.fixture;
+      return { clock, timeline: fixture.timeline, faults: fixture.gate.faults, barriers: fixture.gate.barriers, counters: fixture.gate.counters };
+    },
+    get queries() { return runtime.queries; },
+    get human() { return runtime.human; },
+    llm: {
+      calls: () => [...recorded],
+      script: (entry) => scripts.push({ entry, left: entry.times ?? Infinity }),
+      clear: () => { recorded.length = 0; },
+    },
+    logs: { lines: () => [...lines], clear: () => { lines.length = 0; } },
+    databaseFile: options.databaseFile ?? null,
+    epoch: () => runtime.queries.getSettings().epoch,
+    ctx: (personaId) => ({ personaId, epoch: runtime.queries.getSettings().epoch }),
+    async reset(input) {
+      const current = runtime.queries.getSettings();
+      const reset = runtime.admin.reset({
+        mode: 'fixture', variant: input?.variant ?? current.variant,
+        studyPersonaId: input?.studyPersona === undefined ? current.studyPersonaId : input.studyPersona,
+      });
+      if (!reset.ok) throw new Error(`Fixture reset failed (${reset.code}): ${reset.message}`);
+    },
+    async catchup(personaId, taskId, input) { return (await harness.startCatchup(personaId, taskId, input)).finished(); },
+    async startCatchup(personaId, taskId, input) { return handle(personaId, runtime.pipeline.startCatchup(personaId, taskId, input?.since)); },
+    async scan(personaId, input) { return (await harness.startScan(personaId, input)).finished(); },
+    async startScan(personaId, input) { return handle(personaId, runtime.pipeline.startScan(personaId, input?.since)); },
+    async retry() { throw new Error('Assessment retry is scheduled for WP5 tier 5.C.'); },
+    async restart() {
+      if (!options.databaseFile) throw new Error('Restart requires a file database.');
+      await runtime.app.close();
+      runtime = build();
+      await runtime.app.ready();
+    },
+    close: () => runtime.app.close(),
+  };
+  return harness;
 };
 
 /** Variants the report-keys run covers (5b joined with the approved UD-30 amendment, plan §13.0). */

@@ -1,12 +1,14 @@
 // Canary (design §14 row 38, R2-13; plan §13.4): an off-script synthetic canary placed next to the
 // approved scenario data in a test-only overlay never reaches fixtures/, the database file or the logs,
-// and the offline scenario still passes. The end-to-end run needs WP5's pipeline; what can be proved
-// now is that no recording code exists and that no canary-shaped string was ever committed.
+// and the offline scenario still passes. Static checks also cover code paths that could write fixtures.
 import { randomUUID } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { FIXTURES_DIR, REPO_ROOT, treeHash } from '../../scripts/fixture-tools.ts';
+import { Browser } from '../api/harness.ts';
+import { createGoldenHarness } from '../golden/harness/index.ts';
+import { FIXTURES_DIR, REPO_ROOT, prByKey, threadByKey, treeHash } from '../../scripts/fixture-tools.ts';
 
 /** The canary prefix, assembled at runtime so the repository never contains it as a literal. */
 const CANARY_PREFIX = ['caac', 'canary'].join('-');
@@ -77,7 +79,42 @@ describe('canary strings', () => {
     expect(treeHash(FIXTURES_DIR)).toBe(treeHash(FIXTURES_DIR));
   });
 
-  it.todo(
-    '[awaits WP5] §14.38: with a canary overlay (a Slack reply and a PR body edit through the timeline API) and a file database, reset + every Alex catch-up + scan in fixture mode: fixtures/ keeps its tree hash, the database file (and its WAL) and the captured logs never contain the canary, and S-1…S-4 still show their expected cards',
-  );
+  it('§14.38 preserves the offline scenario and keeps a source canary out of fixtures, SQLite and logs', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'caac-canary-'));
+    const databaseFile = join(dir, 'app.sqlite');
+    const h = await createGoldenHarness({ databaseFile });
+    try {
+      const before = treeHash(FIXTURES_DIR);
+      const canary = makeCanary();
+      await h.reset();
+      const offTopic = threadByKey(h.scenario, 'T4a');
+      const root = offTopic.messages[0]!;
+      h.control.timeline.postMessage({
+        channelId: offTopic.channelId, threadRoot: root.id, user: root.user, text: canary,
+        id: { offsetMinutes: -1, seq: 90 },
+      });
+      const pr = prByKey(h.scenario, 'D');
+      h.control.timeline.editPrBody({ number: pr.number, body: `${pr.body} ${canary}` });
+      h.llm.script({ task: 'extract_decisions', match: (input) => JSON.stringify(input).includes(canary), output: { candidates: [] } });
+      const expected = [['A', 'B'], ['C'], ['G']];
+      for (const [i, id] of [1, 2, 4].entries()) {
+        const run = await h.catchup('alex', id);
+        expect(run.status).toBe('ready');
+        expect(run.cards.flatMap((card) => card.kind === 'impact' ? [card.pr.number] : []).sort()).toEqual(expected[i]!.map((key) => prByKey(h.scenario, key).number).sort());
+      }
+      expect((await h.scan('alex')).status).toBe('ready');
+      const browser = new Browser(h.app);
+      await browser.login('alex');
+      expect((await browser.get('/api/tasks')).statusCode).toBe(200);
+      expect(h.logs.lines().length).toBeGreaterThan(0);
+      expect(treeHash(FIXTURES_DIR)).toBe(before);
+      expect(h.logs.lines().join('\n')).not.toContain(canary);
+      for (const path of [databaseFile, `${databaseFile}-wal`]) {
+        if (existsSync(path)) expect(readFileSync(path).includes(Buffer.from(canary))).toBe(false);
+      }
+    } finally {
+      await h.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

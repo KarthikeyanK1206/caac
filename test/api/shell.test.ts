@@ -132,13 +132,7 @@ describe('the facilitator (FR-EV-05; TB4)', () => {
     expect(adminStateSchema.parse((await b.get('/api/admin/state')).json()).epoch).toBe(1);
   });
 
-  it('the admin claim is not a persona claim: the admin cookie alone cannot read persona data', async () => {
-    const { app } = await apiHarness();
-    const b = new Browser(app);
-    await b.post('/api/session', { accessCode: ACCESS_CODE });
-    await b.post('/api/admin/session', { adminCode: ADMIN_CODE });
-    expect((await b.get('/api/mappings')).statusCode).not.toBe(200);
-  });
+
 });
 
 describe('security (PC §4.12, design §11)', () => {

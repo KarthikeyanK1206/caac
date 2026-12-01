@@ -5,6 +5,7 @@
 // Reads only inside `dir`, and only at boot or reset: nothing is ever written (R2-13, INV-33).
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
+import { prFixtureSchema, repoFixtureSchema } from '#shared/fixtures/github.ts';
 import { parseFixtureScenario, type FixtureScenario } from './scenario.ts';
 
 const readJson = (path: string): unknown => JSON.parse(readFileSync(path, 'utf8'));
@@ -50,16 +51,29 @@ export function loadFixtureScenario(dir: string): FixtureScenario {
     }
   }
   const prsDir = join(githubDir, 'prs');
+  const repo = repoFixtureSchema.parse(readJson(join(githubDir, 'repo.json')));
+  const prs = isDir(prsDir) ? jsonFiles(prsDir).map((path) => prFixtureSchema.parse(readJson(path))) : [];
+  const forkFiles = isDir(join(filesDir, 'main')) ? contents(join(filesDir, 'main')) : {};
+  const mainFiles = { ...forkFiles };
+  // The directory is the fork point. repo.json describes the default branch after merged PRs.
+  for (const pr of prs.filter((pr) => pr.state === 'merged' && pr.baseRef === repo.defaultBranch).sort((a, b) => a.number - b.number)) {
+    for (const file of pr.files) {
+      if (file.status === 'removed') delete mainFiles[file.path];
+      if (file.status === 'renamed' && file.previousPath) delete mainFiles[file.previousPath];
+    }
+    Object.assign(mainFiles, prFiles[pr.number]);
+  }
   return parseFixtureScenario({
     slack: {
       channels: readJson(join(slackDir, 'channels.json')),
       threads: jsonFiles(slackDir, ['channels.json']).map(readJson),
     },
     github: {
-      repo: readJson(join(githubDir, 'repo.json')),
+      repo,
       issues: readJson(join(githubDir, 'issues.json')),
-      prs: isDir(prsDir) ? jsonFiles(prsDir).map(readJson) : [],
-      mainFiles: isDir(join(filesDir, 'main')) ? contents(join(filesDir, 'main')) : {},
+      prs,
+      mainFiles,
+      forkFiles,
       prFiles,
     },
   });

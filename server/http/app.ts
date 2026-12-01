@@ -14,6 +14,7 @@ import { readSession } from './session.ts';
 import type { AppDeps, RouteContext, Registrar } from './types.ts';
 import { registerAdminRoutes } from './routes/admin.ts';
 import { registerHealthRoute } from './routes/health.ts';
+import { registerRunRoutes } from './routes/runs.ts';
 import { registerSessionRoutes } from './routes/session.ts';
 
 /** Routes that spend an attempt on a secret code (design §11). */
@@ -32,7 +33,9 @@ export function createApp(deps: AppDeps): FastifyInstance {
     trustProxy: config.trustedProxies === undefined ? false : typeof config.trustedProxies === 'string' ? config.trustedProxies : [...config.trustedProxies],
   });
   app.register(cookie, { secret: config.cookieSecret });
-  const attempts = createAttemptLimiter(clock, { global: config.limits.access.globalAttemptsPerMinute, perIp: config.limits.access.perIpAttemptsPerMinute });
+  const caps = { global: config.limits.access.globalAttemptsPerMinute, perIp: config.limits.access.perIpAttemptsPerMinute };
+  const attempts = createAttemptLimiter(clock, caps);
+  const runs = createAttemptLimiter(clock, caps);
 
   const nameOf = (request: FastifyRequest): RouteName | undefined => (request.routeOptions.config as { name?: RouteName }).name;
 
@@ -65,6 +68,9 @@ export function createApp(deps: AppDeps): FastifyInstance {
     if (spec.guard === 'admin' && session.admin !== true) throw new HttpError('FORBIDDEN', 'The facilitator code is needed.');
     if (spec.guard === 'persona') {
       if (session.persona === undefined || !config.roster.personas.some((p) => p.id === session.persona)) throw new HttpError('FORBIDDEN', 'Choose a persona first.');
+    }
+    if ((name === 'startCatchup' || name === 'startScan') && !runs.admit(request.ip)) {
+      throw new HttpError('RATE_LIMITED', 'Too many runs. Try again in a minute.');
     }
   });
 
@@ -131,6 +137,7 @@ export function createApp(deps: AppDeps): FastifyInstance {
   registerHealthRoute(registrar);
   registerSessionRoutes(registrar);
   registerAdminRoutes(registrar);
+  registerRunRoutes(registrar);
   return app;
 }
 

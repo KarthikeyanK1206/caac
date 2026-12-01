@@ -28,6 +28,7 @@ export function reset(store: Store, clock: Clock, input: { mode: AppMode; varian
     tx.write.setSetting('mode', input.mode);
     tx.write.setSetting('variant', input.variant);
     tx.write.setSetting('reset_epoch', String(epoch));
+    tx.write.setSetting('reset_at', tx.now);
     tx.write.setSetting('study_persona_id', input.studyPersonaId);
     try {
       loadBaseline(tx.write, baseline, tx.now);
