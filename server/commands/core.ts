@@ -3,6 +3,8 @@
 // repositories, and commits its audit rows with the mutation. A failure throws CommandFailure inside the
 // transaction, so nothing the body wrote survives, and comes back as a CommandResult failure.
 import type { Clock } from '#shared/clock.ts';
+import type { ActionState } from '#shared/dto/common.ts';
+import type { ItemAction } from '#shared/enums.ts';
 import type { ErrorCurrent } from '#shared/errors.ts';
 import type { Store } from '../store/db.ts';
 import type { StoreEnv } from '../store/env.ts';
@@ -40,8 +42,10 @@ export interface Tx {
   readonly actor: string;
   /** Derived item state through the same rules/ functions item DTOs use (INV-26). */
   readonly derive: DeriveContext;
-  /** One audit row in this transaction (INV-12). Returns its ID. */
+  /** One audit row in this transaction (INV-12), by the command's actor. Returns its ID. */
   audit(entityType: string, entityId: string, action: string, before: unknown, after: unknown, undoesEventId?: number | null): number;
+  /** An audit row for a system effect of a human command (a link recomputed to Stale, say). */
+  systemAudit(entityType: string, entityId: string, action: string, before: unknown, after: unknown): number;
 }
 
 export interface CommandOptions {
@@ -69,6 +73,8 @@ export function runCommand<T>(store: Store, clock: Clock, opts: CommandOptions, 
         derive: { read, rules: RULES, now, ttlMinutes: store.env.limits.evidence.ttlMinutes },
         audit: (entityType, entityId, action, before, after, undoesEventId = null) =>
           write.insertAudit({ at: now, actor: opts.actor, entityType, entityId, action, before, after, undoesEventId }),
+        systemAudit: (entityType, entityId, action, before, after) =>
+          write.insertAudit({ at: now, actor: SYSTEM, entityType, entityId, action, before, after, undoesEventId: null }),
       };
       return body(tx);
     });
@@ -101,6 +107,19 @@ export function currentOf(tx: Tx, entityType: string, entityId: string, version:
     changedAt: last?.at ?? null,
     item,
   };
+}
+
+/**
+ * Eligibility (design §9 item 9, INV-26): the action must be offered by allowedActions, computed from the
+ * same derived state as the item DTO; offered but disabled means the evidence isn't available.
+ */
+export function requireAction(actions: readonly ActionState[], action: ItemAction, option?: string): void {
+  const entry = actions.find((a) => a.action === action);
+  if (!entry) fail('VALIDATION', `${action} is not allowed in this state.`);
+  if (!entry.enabled) {
+    fail('EVIDENCE_UNAVAILABLE', entry.reason === 'checking_evidence' ? 'Checking evidence: the last check is older than the TTL.' : 'Evidence unavailable: retry first.');
+  }
+  if (option !== undefined && !(entry.options as readonly string[] | null)?.includes(option)) fail('VALIDATION', `${option} is not offered for ${action} in this state.`);
 }
 
 /** Optimistic concurrency: a stale `expectedVersion` gets 409 CONFLICT with the current state. */
