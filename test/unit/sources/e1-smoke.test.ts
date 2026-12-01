@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { WebAPIRateLimitedError } from '@slack/web-api';
 import { slackSmoke, type SlackReader, type SmokeInput } from '../../../scripts/e1-slack-smoke.ts';
 
-const input: SmokeInput = { channel: 'C000001', departed: 'C000002', workspace: 'example.slack.com', step: 'thread', rootTs: '1764061200.000000' };
+const input: SmokeInput = { channel: 'C000001', workspace: 'example.slack.com', step: 'thread', rootTs: '1764061200.000000' };
 
 function reader(channelName = 'caac-e1') {
   return {
@@ -22,7 +22,14 @@ describe('E-1 Slack smoke', () => {
     await expect(slackSmoke(client, input)).rejects.toThrow('only reads');
     expect(client.conversations.history).not.toHaveBeenCalled();
     expect(client.conversations.replies).not.toHaveBeenCalled();
-    await expect(slackSmoke(client, { ...input, channel: input.departed })).rejects.toThrow('distinct');
+  });
+  it('requires the second scratch channel only for the access-loss check', async () => {
+    const client = reader('caac-e1-left');
+    await expect(slackSmoke(client, { ...input, step: 'departed' })).rejects.toThrow('distinct');
+    await expect(slackSmoke(client, { ...input, step: 'departed', departed: input.channel })).rejects.toThrow('distinct');
+    expect(client.conversations.history).not.toHaveBeenCalled();
+    expect(await slackSmoke(client, { ...input, step: 'departed', departed: 'C000002' })).toMatchObject({ history: { ok: true } });
+    expect(client.conversations.history).toHaveBeenCalledExactlyOnceWith({ channel: 'C000002', limit: 1 });
   });
   it('reports only scripted text and calls only the five allowed methods', async () => {
     const client = reader();

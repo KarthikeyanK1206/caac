@@ -9,7 +9,7 @@ export type SlackReader = {
 
 export interface SmokeInput {
   channel: string;
-  departed: string;
+  departed?: string;
   workspace: string;
   step: 'thread' | 'departed' | 'rate';
   rootTs: string | null;
@@ -46,15 +46,16 @@ async function read<T>(request: () => Promise<T>) {
 
 export async function slackSmoke(client: SlackReader, { step, channel, departed, rootTs, workspace }: SmokeInput) {
   const validChannel = /^C[A-Z0-9]{2,}$/;
-  if (!validChannel.test(channel) || !validChannel.test(departed) || channel === departed) throw new Error('Configure distinct public scratch channel IDs.');
-  if (step !== 'departed' && (!rootTs || !/^\d{10}\.\d{6}$/.test(rootTs))) throw new Error('Supply the scripted root timestamp.');
-  const urls = createUrlBuilders({ slackWorkspaceDomain: workspace, githubOwner: 'unused', githubRepo: 'unused' });
+  if (!validChannel.test(channel)) throw new Error('Configure the public #caac-e1 channel ID.');
   if (step === 'departed') {
+    if (!departed || !validChannel.test(departed) || channel === departed) throw new Error('Configure a distinct public #caac-e1-left channel ID.');
     const info = await read(() => client.conversations.info({ channel: departed }));
     if (info.ok && info.data.channel?.name !== 'caac-e1-left') throw new Error('The departed channel must be #caac-e1-left.');
     const history = await read(() => client.conversations.history({ channel: departed, limit: 1 }));
     return { step, history: history.ok ? { ok: true, messageCount: history.data.messages?.length ?? 0 } : history };
   }
+  if (!rootTs || !/^\d{10}\.\d{6}$/.test(rootTs)) throw new Error('Supply the scripted root timestamp.');
+  const urls = createUrlBuilders({ slackWorkspaceDomain: workspace, githubOwner: 'unused', githubRepo: 'unused' });
   const info = await read(() => client.conversations.info({ channel }));
   if (!info.ok) return { step, info };
   if (info.data.channel?.name !== 'caac-e1') throw new Error('The probe only reads #caac-e1.');
@@ -84,12 +85,12 @@ if (import.meta.main) {
   const [step, rootTs = null] = process.argv.slice(2);
   const token = process.env.E1_SLACK_TOKEN;
   if ((step !== 'thread' && step !== 'departed' && step !== 'rate') || !token) {
-    process.stderr.write('Set E1_SLACK_TOKEN, E1_CHANNEL, E1_DEPARTED_CHANNEL and E1_WORKSPACE and run the thread, departed or rate probe.\n');
+    process.stderr.write('Set E1_SLACK_TOKEN and E1_CHANNEL. Set E1_WORKSPACE for thread or rate, and E1_DEPARTED_CHANNEL for departed.\n');
     process.exitCode = 1;
   } else {
     const client = new WebClient(token, { rejectRateLimitedCalls: true, retryConfig: { retries: 0 } });
     try {
-      const result = await slackSmoke(client, { step, rootTs, channel: process.env.E1_CHANNEL ?? '', departed: process.env.E1_DEPARTED_CHANNEL ?? '', workspace: process.env.E1_WORKSPACE ?? '' });
+      const result = await slackSmoke(client, { step, rootTs, channel: process.env.E1_CHANNEL ?? '', departed: process.env.E1_DEPARTED_CHANNEL, workspace: process.env.E1_WORKSPACE ?? '' });
       process.stdout.write(JSON.stringify(result, null, 2) + '\n');
     } catch (error) {
       process.stderr.write((error instanceof Error ? error.message : 'Slack smoke check failed.') + '\n');
