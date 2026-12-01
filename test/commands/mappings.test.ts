@@ -1,17 +1,11 @@
 // Mappings (SM-5; plan §11 tests first "Mappings"): a material edit bumps mapping_version and clears
 // verification in the same transaction; verify and unverify re-queue nothing (§14.41 command half; V1-B,
 // R2-16); removal is soft and undoable; an outdated mapping isn't verified (K-2).
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { mappingItemSchema } from '#shared/dto/mappings.ts';
 import { failure, harness, ok } from './harness.ts';
-import { resetRuleDoubles } from './rules-doubles.ts';
 
-vi.mock('../../server/rules/availability.ts', async () => ({ availability: (await import('./rules-doubles.ts')).availability }));
-vi.mock('../../server/rules/materiality.ts', async () => ({ isMaterialChange: (await import('./rules-doubles.ts')).isMaterialChange }));
-vi.mock('../../server/rules/decisionFlags.ts', async () => ({ decisionFlags: (await import('./rules-doubles.ts')).decisionFlags }));
-vi.mock('../../server/rules/linkFlags.ts', async () => ({ linkFlags: (await import('./rules-doubles.ts')).linkFlags }));
 
-beforeEach(() => resetRuleDoubles());
 
 const input = (over: Partial<{ name: string; paths: string[]; identifiers: string[]; taskIds: number[] }> = {}) => ({
   name: over.name ?? 'cmp-a',

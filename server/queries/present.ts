@@ -3,16 +3,18 @@
 // LabelRefs only (INV-15). Data the store doesn't keep (PR titles, message authors, URLs) comes from the
 // display port (store/env.ts).
 //
-// Read-time classification, the PR-state label and the link headline follow design §6 and PC §4.5 here
-// until WP2's rules/ functions for them land (their signatures weren't frozen; see the WP4 report).
+// Read-time classification, the PR-state label and the link headline come from rules/ (WP2).
 import type { Card, ImpactCard, LimitedTaskContextCard } from '#shared/dto/cards.ts';
 import type { DecisionDetail, DecisionListItem, DecisionStatusView } from '#shared/dto/decisions.ts';
 import type { LinkItem } from '#shared/dto/links.ts';
 import type { MappingItem } from '#shared/dto/mappings.ts';
 import type { PrSummary } from '#shared/dto/prs.ts';
 import type { ReviewQueueItem } from '#shared/dto/queue.ts';
-import type { CardLinkSignal, Classification, Certainty, LinkConfidence, PrState, QueueItemType, QueueTab } from '#shared/enums.ts';
+import type { CardLinkSignal, LinkConfidence, PrState, QueueItemType, QueueTab } from '#shared/enums.ts';
 import { label, type LabelRef } from '#shared/vocabulary.ts';
+import { classificationChip, classify as classifyImpact } from '../rules/classification.ts';
+import { linkHeadline as headlineFor } from '../rules/headline.ts';
+import { prStateLabel, prStateLabelRef } from '../rules/prLabels.ts';
 import type { StoreEnv } from '../store/env.ts';
 import {
   deriveDecision,
@@ -30,7 +32,6 @@ import type { AssessmentRow, ReviewItemRow, VersionRow } from '../store/rows.ts'
 import { cardIdFor, limitedCardIdFor } from './cards.ts';
 
 const ZERO_SHA = '0'.repeat(40);
-const BREAKING_KINDS = new Set(['removed_field', 'renamed_field', 'path_changed', 'method_changed']);
 const CONFIDENCE_RANK: Record<LinkConfidence, number> = { high: 0, medium: 1, low: 2 };
 
 export interface View {
@@ -77,12 +78,6 @@ function prFacts(v: View, prNumber: number) {
   return { state: (observation?.prState ?? 'open') as PrState, baseRef: observation?.baseRef ?? defaultBranch, defaultBranch, observation };
 }
 
-function prStateLabel(state: PrState, baseRef: string, defaultBranch: string): LabelRef {
-  if (state === 'merged') return baseRef === defaultBranch ? label('pr_state.affects_main_merged') : label('pr_state.merged_not_main', { branch: baseRef });
-  if (state === 'closed') return label('pr_state.closed_not_merged');
-  return label('pr_state.may_affect_open');
-}
-
 export function prSummary(v: View, prNumber: number, knownHead: string | null = null): PrSummary {
   const facts = prFacts(v, prNumber);
   const display = v.env.display.pr(prNumber);
@@ -97,22 +92,16 @@ export function prSummary(v: View, prNumber: number, knownHead: string | null = 
     baseRef: facts.baseRef,
     updatedAt: display?.updatedAt ?? facts.observation?.observedAt ?? v.derive.now,
     authorName: author !== null ? nameOf(v, author) : (login ?? ''),
-    stateLabel: prStateLabel(facts.state, facts.baseRef, facts.defaultBranch),
+    stateLabel: prStateLabelRef({ prState: facts.state, baseRef: facts.baseRef, defaultBranch: facts.defaultBranch }),
   };
 }
 
-function classify(v: View, a: AssessmentRow): { classification: Classification; certainty: Certainty; neutral: boolean } {
+/** Read-time classification and chip from WP2's rules (design §6, DR4-6): one implementation for cards and links. */
+function classify(v: View, a: AssessmentRow) {
   const facts = prFacts(v, a.prNumber);
-  const kinds = a.changedElements.map((c) => c.kind);
-  const cited = a.citations.length > 0;
-  const mergedIntoMain = facts.state === 'merged' && facts.baseRef === facts.defaultBranch;
-  const neutral = facts.state === 'closed' || (facts.state === 'merged' && !mergedIntoMain);
-  let classification: Classification;
-  if (kinds.length === 0) classification = 'unknown';
-  else if (!kinds.some((k) => BREAKING_KINDS.has(k))) classification = 'non_breaking';
-  else classification = cited && mergedIntoMain ? 'breaking' : 'potentially_breaking';
-  const uncertain = a.uncertainReasons.length > 0 || classification === 'unknown' || (classification !== 'non_breaking' && !cited);
-  return { classification, certainty: uncertain ? 'impact_uncertain' : 'cited', neutral };
+  const prLabel = prStateLabel({ prState: facts.state, baseRef: facts.baseRef, defaultBranch: facts.defaultBranch });
+  const classified = classifyImpact({ changedElements: a.changedElements, citationCount: a.citations.length, uncertainReasons: a.uncertainReasons }, prLabel);
+  return { ...classified, chip: classificationChip(classified, prLabel) };
 }
 
 // ── Decisions (SM-1; DR3-1, DR3-6, W4, X6, X9) ───────────────────────────────────────────────────
@@ -248,10 +237,7 @@ export function decisionDetail(v: View, s: DecisionState): DecisionDetail {
 
 // ── Links (SM-2; PC §4.5 headline, K-5, DR4-1) ───────────────────────────────────────────────────
 function linkHeadline(l: LinkDerived): LabelRef[] {
-  const d = l.decision;
-  if (d.decision.humanStatus === 'confirmed' && d.materialPending) return [label('link.headline_decision_changed')];
-  if (d.decision.humanStatus !== 'confirmed') return [label('uncertainty.possible_match'), label('uncertainty.not_confirmed_connection')];
-  return l.link.confidence === 'low' ? [label('uncertainty.possible_match')] : [];
+  return headlineFor({ humanStatus: l.decision.decision.humanStatus, currentIsMateriallyNewer: l.decision.materialPending, confidence: l.link.confidence });
 }
 
 function linkChips(v: View, l: LinkDerived): LabelRef[] {
@@ -289,7 +275,7 @@ export function linkItem(v: View, l: LinkDerived): LinkItem {
     headline: linkHeadline(l),
     chips: linkChips(v, l),
     flags: l.flags,
-    classification: c ? { label: label(`classification.${c.classification}`), tone: c.neutral ? 'neutral' : 'normal' } : null,
+    classification: c ? c.chip : null,
     decided: l.link.decidedBy && l.link.decidedAt ? { by: person(v, l.link.decidedBy), at: l.link.decidedAt } : null,
     binding: { decisionVersionId: l.decision.current.id, threadObservationId: l.decision.observation?.id ?? null, prObservationId: l.prObservation?.id ?? null },
     version: l.link.version,
@@ -372,7 +358,7 @@ export function impactCard(v: View, s: ImpactState, taskId: number): ImpactCard 
       assessmentId: a.id,
       status: a.status,
       classification: c.classification,
-      classificationChip: { label: label(`classification.${c.classification}`), tone: c.neutral ? 'neutral' : 'normal' },
+      classificationChip: c.chip,
       certainty: c.certainty,
       uncertainReasons: [...a.uncertainReasons],
       changedElements: a.changedElements.map((e) => ({ ...e, label: changeLabel(e) })),

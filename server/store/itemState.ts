@@ -201,8 +201,8 @@ export function deriveLink(ctx: DeriveContext, link: LinkRow, decisionState?: De
       link.aiDecisionVersionId === null
         ? null
         : { onCurrentDecisionVersion: link.aiDecisionVersionId === currentVersionId, judgedHeadSha: link.aiJudgedHeadSha, scoresSuggestion: link.aiConfidence !== null },
-    // Not derivable from the frozen schema: judge_link's agreement isn't stored (CCR-3).
-    explicitReferenceWithUnrelated: false,
+    // E with S = unrelated, stored with the score (CCR-3, V12).
+    explicitReferenceWithUnrelated: link.signalsDisagree,
   });
   const availability = rules.availability([outcome(decision.observation), outcome(prObservation)], ctx.now, ctx.ttlMinutes);
   const undo = undoCandidate(read, 'pr_link', String(link.id));

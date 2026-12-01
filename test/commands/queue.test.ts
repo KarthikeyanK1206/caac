@@ -2,17 +2,11 @@
 // OV5-12, FR-RV-02, FR-RV-09): per-state counts with a per-type breakdown; a shared action updates both
 // personas; Resolved membership; a non-material re-confirm changes no counts; uncertain items first; due
 // snoozes flip on read; "tomorrow" uses the request's time zone.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { reviewQueueItemSchema, queueCountsSchema } from '#shared/dto/queue.ts';
 import { CH, D, harness, ok, REPLY, ROOT, SHA1 } from './harness.ts';
-import { resetRuleDoubles } from './rules-doubles.ts';
 
-vi.mock('../../server/rules/availability.ts', async () => ({ availability: (await import('./rules-doubles.ts')).availability }));
-vi.mock('../../server/rules/materiality.ts', async () => ({ isMaterialChange: (await import('./rules-doubles.ts')).isMaterialChange }));
-vi.mock('../../server/rules/decisionFlags.ts', async () => ({ decisionFlags: (await import('./rules-doubles.ts')).decisionFlags }));
-vi.mock('../../server/rules/linkFlags.ts', async () => ({ linkFlags: (await import('./rules-doubles.ts')).linkFlags }));
 
-beforeEach(() => resetRuleDoubles());
 
 type H = ReturnType<typeof harness>;
 const threadObs = (h: H) => h.row<{ id: number }>("SELECT id FROM source_observation WHERE subject_kind = 'slack_thread' ORDER BY observation_no DESC").id;

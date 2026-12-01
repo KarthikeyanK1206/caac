@@ -1,18 +1,12 @@
 // beginRun and finishRun (plan §11 tests first "Cursor and view"): admission captures (design §5, V-17);
 // the INV-22 matrix; a completed continuation moves the cursor to the starting run's bound (W1);
 // last_view_json compare-and-swap (R2-8, V-19); the explain-run guard (OV-8, K-13).
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { catchupViewSchema } from '#shared/dto/runs.ts';
 import type { FinishRunInput } from '../../server/commands/pipeline-api.ts';
 import { failure, harness, ok, RUN } from './harness.ts';
-import { resetRuleDoubles } from './rules-doubles.ts';
 
-vi.mock('../../server/rules/availability.ts', async () => ({ availability: (await import('./rules-doubles.ts')).availability }));
-vi.mock('../../server/rules/materiality.ts', async () => ({ isMaterialChange: (await import('./rules-doubles.ts')).isMaterialChange }));
-vi.mock('../../server/rules/decisionFlags.ts', async () => ({ decisionFlags: (await import('./rules-doubles.ts')).decisionFlags }));
-vi.mock('../../server/rules/linkFlags.ts', async () => ({ linkFlags: (await import('./rules-doubles.ts')).linkFlags }));
 
-beforeEach(() => resetRuleDoubles());
 
 type H = ReturnType<typeof harness>;
 type Kind = 'catchup' | 'scan' | 'explain';
@@ -45,6 +39,7 @@ function finish(h: H, n: number, over: Partial<Omit<FinishRunInput, 'cursor'>> &
     coverage: { slackThreadsSince: run.upper_bound, knownThreads: { refreshed: 3, total: 4 } },
     view: run.kind === 'catchup' ? { cardIds: [], pinnedAssessmentIds: [] } : null,
     explainPin: null,
+    partialReasons: [],
     stageTimingsMs: { reading_sources: 12 },
     totals: { cards: 0 },
     ...over,

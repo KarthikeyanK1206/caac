@@ -2,7 +2,9 @@
 // may use rules/ (SM tables, availability; X-4) and never sources, llm or commands. http reads item DTOs
 // here; the pipeline reads its run inputs here. WP4 implements; WP0 fixes the signatures.
 import type { Clock } from '#shared/clock.ts';
-import type { AppMode, PrState, QueueItemType, QueueTab, SubjectKind, Variant } from '#shared/enums.ts';
+import type { AppMode, EntityType, PrState, QueueItemType, QueueTab, SubjectKind, Variant } from '#shared/enums.ts';
+import { ENTITY_TYPES } from '#shared/enums.ts';
+import type { HistoryEvent } from '#shared/dto/history.ts';
 import type { AdminState } from '#shared/dto/admin.ts';
 import type { Card } from '#shared/dto/cards.ts';
 import type { DecisionDetail, DecisionListItem } from '#shared/dto/decisions.ts';
@@ -14,9 +16,9 @@ import type { RunNotice } from '#shared/dto/runs.ts';
 import { label } from '#shared/vocabulary.ts';
 import type { Store } from '../store/db.ts';
 import { deriveDecision, deriveLink, deriveMapping, mappingSmState, type DeriveContext } from '../store/itemState.ts';
-import { createReadRepo, subjectIds } from '../store/repos/read.ts';
+import { createReadRepo, subjectIds, SYSTEM } from '../store/repos/read.ts';
 import { parseCardId } from './cards.ts';
-import { cardFor, decisionDetail, decisionListItem, limitedCard, linkItem, mappingItem, reviewQueue, type View } from './present.ts';
+import { cardFor, decisionDetail, decisionListItem, limitedCard, linkItem, mappingItem, person, reviewQueue, type View } from './present.ts';
 import { RULES } from './rules.ts';
 
 export interface AppSettings {
@@ -129,6 +131,11 @@ export interface Queries {
     now: string,
   ): { counts: Record<QueueTab, Record<'all' | QueueItemType, number>>; items: readonly ReviewQueueItem[] };
   listMappings(personaId: string, now: string): readonly MappingItem[];
+  /**
+   * CCR-4, GET /api/history: an entity's events (a personal review item only for its owner), or with
+   * `entity` null the persona's own actions (Review history). Undo targets human events only (D10).
+   */
+  getHistory(personaId: string, entity: { entityType: EntityType; entityId: string } | null): readonly HistoryEvent[];
 }
 
 export function createQueries(store: Store, clock: Clock): Queries {
@@ -276,10 +283,10 @@ export function createQueries(store: Store, clock: Clock): Queries {
           if (card) cards.push(card);
         }
       });
-      // finishRun doesn't receive the Partial reasons (CCR-2), so the banner carries only "nothing is skipped".
+      // The reasons finishRun saved with the view (CCR-2), each once, above the "nothing is skipped" line.
       const notices: RunNotice[] =
         saved.status === 'partial'
-          ? [{ kind: 'partial', reasons: [], nextCatchupFrom: state.windowStart, lines: state.windowStart ? [label('partial.nothing_skipped', { date: state.windowStart.slice(0, 10) })] : [] }]
+          ? [{ kind: 'partial', reasons: [...saved.partialReasons], nextCatchupFrom: state.windowStart, lines: state.windowStart ? [label('partial.nothing_skipped', { date: state.windowStart.slice(0, 10) })] : [] }]
           : [];
       const k = saved.coverage.knownThreads;
       const labels = [
@@ -320,6 +327,25 @@ export function createQueries(store: Store, clock: Clock): Queries {
     },
 
     getReviewQueue: (personaId, filter, now) => reviewQueue(view(personaId, now), filter),
+
+    getHistory(personaId, entity) {
+      const v = view(personaId, clock.now());
+      const known = new Set<string>(ENTITY_TYPES);
+      // A review item is personal (FR-RV-10): only its owner reads its events.
+      if (entity?.entityType === 'review_item' && read.getReviewItem(Number(entity.entityId))?.personaId !== personaId) return [];
+      const rows = entity
+        ? read.listAudit({ entityType: entity.entityType, entityId: entity.entityId })
+        : read.listAudit({ actor: personaId }).filter((e) => known.has(e.entityType));
+      return rows.map((e) => ({
+        id: e.id,
+        at: e.at,
+        actor: e.actor === SYSTEM ? null : person(v, e.actor),
+        entityType: e.entityType as EntityType,
+        entityId: e.entityId,
+        action: e.action,
+        undoesEventId: e.undoesEventId,
+      }));
+    },
 
     listMappings(personaId, now) {
       const v = view(personaId, now);

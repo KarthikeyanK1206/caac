@@ -20,6 +20,7 @@ export const historyEventSchema = z.object({
   action: z.string(),
   undoesEventId: rowIdSchema.nullable(),
 });
+export type HistoryEvent = z.infer<typeof historyEventSchema>;
 
 export const historyResponseSchema = z.object({ events: z.array(historyEventSchema), epoch: epochSchema });
 

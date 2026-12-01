@@ -76,6 +76,12 @@ export function makeEnv(overrides: { limits?: (l: LimitsConfig) => LimitsConfig;
   return { env, prs, authors, onReset };
 }
 
+/** A link judgment as tests write it: what the judge read defaults to the current version and observations. */
+export type LooseJudgment = Omit<LinkJudgment, 'decisionVersionId' | 'threadObservationNo' | 'prObservationNo' | 'outcome'> &
+  Partial<Pick<LinkJudgment, 'decisionVersionId' | 'threadObservationNo' | 'prObservationNo'>> & {
+    outcome: Extract<LinkJudgment['outcome'], { kind: 'no_suggestion' }> | (Omit<Extract<LinkJudgment['outcome'], { kind: 'scored' }>, 'agreement' | 'signalsDisagree'> & Partial<Extract<LinkJudgment['outcome'], { kind: 'scored' }>>);
+  };
+
 export type Harness = ReturnType<typeof harness>;
 
 export function harness(opts: Parameters<typeof makeEnv>[0] = {}) {
@@ -130,12 +136,23 @@ export function harness(opts: Parameters<typeof makeEnv>[0] = {}) {
     };
   }
 
+  function judgments(list: readonly LooseJudgment[]): LinkJudgment[] {
+    return list.map((j) => ({
+      ...j,
+      decisionVersionId:
+        j.decisionVersionId ?? row<{ current_version_id: number }>('SELECT current_version_id FROM decision WHERE channel_id = ? AND root_ts = ?', j.channelId, j.rootTs).current_version_id,
+      threadObservationNo: j.threadObservationNo ?? currentNo('slack_thread', `${j.channelId}:${j.rootTs}`) ?? 1,
+      prObservationNo: j.prObservationNo ?? currentNo('pr', String(j.prNumber)) ?? 1,
+      outcome: j.outcome.kind === 'scored' ? { agreement: 'related' as const, signalsDisagree: false, ...j.outcome } : j.outcome,
+    }));
+  }
+
   function submit(parts: {
     personaId?: string;
     taskId?: number | null;
     assessments?: AssessmentSuggestion[];
     decisionReadings?: DecisionReading[];
-    linkJudgments?: LinkJudgment[];
+    linkJudgments?: LooseJudgment[];
     mappingsOutdated?: SuggestionBatch['mappingsOutdated'];
     captured?: SuggestionBatch['captured'];
     runId?: string;
@@ -156,7 +173,7 @@ export function harness(opts: Parameters<typeof makeEnv>[0] = {}) {
         captured: parts.captured ?? captured(subjects, taskId),
         assessments: parts.assessments ?? [],
         decisionReadings: parts.decisionReadings ?? [],
-        linkJudgments: parts.linkJudgments ?? [],
+        linkJudgments: judgments(parts.linkJudgments ?? []),
         mappingsOutdated: parts.mappingsOutdated ?? [],
       },
     });
@@ -197,6 +214,7 @@ export function harness(opts: Parameters<typeof makeEnv>[0] = {}) {
       },
     ],
     uncertainReasons: [],
+    uncertainReads: [],
     explanation: 'The response no longer carries the field the component reads.',
     nextActions: ['check_response_fields'],
     promptVersion: 'p1',

@@ -2,17 +2,11 @@
 // assessments (§14.18); a fact-key change → Outdated, re-queue and "Updated since your review" (INV-23);
 // the same fact key with a new prompt version regenerates the explanation and keeps the review state
 // (OV4-9); a failed assessment is never reused (OV5-13); a stale assessmentId → CHANGED (§14.84, OV6-4).
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { impactCardSchema } from '#shared/dto/cards.ts';
 import { D, failure, harness, ok, SHA2 } from './harness.ts';
-import { resetRuleDoubles } from './rules-doubles.ts';
 
-vi.mock('../../server/rules/availability.ts', async () => ({ availability: (await import('./rules-doubles.ts')).availability }));
-vi.mock('../../server/rules/materiality.ts', async () => ({ isMaterialChange: (await import('./rules-doubles.ts')).isMaterialChange }));
-vi.mock('../../server/rules/decisionFlags.ts', async () => ({ decisionFlags: (await import('./rules-doubles.ts')).decisionFlags }));
-vi.mock('../../server/rules/linkFlags.ts', async () => ({ linkFlags: (await import('./rules-doubles.ts')).linkFlags }));
 
-beforeEach(() => resetRuleDoubles());
 
 type H = ReturnType<typeof harness>;
 const item = (h: H, persona = 'alex', pr = 7) =>

@@ -1,15 +1,9 @@
 // installObservation and publication compare-and-swap (plan §11 tests first "Observations" and
 // "Publication"; design §9 item 4; R2-3, V1-A, OV-1, OV-7, OV4-3, OV4-11, OV5-5, X7, X9).
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { CH, D, failure, harness, ok, REPLY, ROOT } from './harness.ts';
-import { resetRuleDoubles } from './rules-doubles.ts';
 
-vi.mock('../../server/rules/availability.ts', async () => ({ availability: (await import('./rules-doubles.ts')).availability }));
-vi.mock('../../server/rules/materiality.ts', async () => ({ isMaterialChange: (await import('./rules-doubles.ts')).isMaterialChange }));
-vi.mock('../../server/rules/decisionFlags.ts', async () => ({ decisionFlags: (await import('./rules-doubles.ts')).decisionFlags }));
-vi.mock('../../server/rules/linkFlags.ts', async () => ({ linkFlags: (await import('./rules-doubles.ts')).linkFlags }));
 
-beforeEach(() => resetRuleDoubles());
 
 type H = ReturnType<typeof harness>;
 const install = (h: H, fingerprint: string, expected: number | null) =>

@@ -10,6 +10,7 @@ import type {
   JudgeAgreement,
   LinkConfidence,
   NextAction,
+  PartialReason,
   PairLinkSignal,
   PrState,
   RelevanceLabel,
@@ -19,7 +20,7 @@ import type {
   Variant,
   WindowKind,
 } from '#shared/enums.ts';
-import type { ChangedElement, Citation } from '#shared/dto/cards.ts';
+import type { ChangedElement, Citation, UncertainRead } from '#shared/dto/cards.ts';
 import { isMaterialChange } from '../rules/materiality.ts';
 import { cursorTarget, type CursorInput } from '../rules/sm/sm6-session.ts';
 import type { Store } from '../store/db.ts';
@@ -113,6 +114,8 @@ export interface AssessmentSuggestion {
   readonly changedElements: readonly Omit<ChangedElement, 'label'>[];
   readonly citations: readonly Citation[];
   readonly uncertainReasons: readonly ImpactUncertainReason[];
+  /** CCR-5: reads on another receiver, or comment- or string-only matches, shown with "Impact uncertain". */
+  readonly uncertainReads: readonly UncertainRead[];
   readonly explanation: string | null;
   readonly nextActions: readonly NextAction[];
   readonly promptVersion: string;
@@ -141,8 +144,20 @@ export interface LinkJudgment {
   readonly rootTs: string;
   readonly prNumber: number;
   readonly prHeadSha: string;
+  /** CCR-6: what the judge read. A batch whose judged version or observations moved on is discarded. */
+  readonly decisionVersionId: number;
+  readonly threadObservationNo: number;
+  readonly prObservationNo: number;
   readonly outcome:
-    | { readonly kind: 'scored'; readonly confidence: LinkConfidence; readonly signals: readonly PairLinkSignal[]; readonly rationale: string }
+    | {
+        readonly kind: 'scored';
+        readonly confidence: LinkConfidence;
+        readonly signals: readonly PairLinkSignal[];
+        readonly rationale: string;
+        /** CCR-3: judge_link's agreement, and E with S = unrelated ("signals disagree", V12). */
+        readonly agreement: JudgeAgreement;
+        readonly signalsDisagree: boolean;
+      }
     | { readonly kind: 'no_suggestion'; readonly agreement: JudgeAgreement };
 }
 
@@ -184,6 +199,8 @@ export interface FinishRunInput {
   readonly view: { readonly cardIds: readonly string[]; readonly pinnedAssessmentIds: readonly number[] } | null;
   /** An explain run updates only its card's pinned assessment, and only if last_run_id still equals the catch-up it came from (OV-8, K-13). */
   readonly explainPin: { readonly catchupRunId: string; readonly cardId: string; readonly assessmentId: number } | null;
+  /** CCR-2: each reason once, saved with the view for the Partial banner (DR3-3). Empty unless Partial. */
+  readonly partialReasons: readonly PartialReason[];
   readonly stageTimingsMs: Readonly<Record<string, number>>;
   readonly totals: Readonly<Record<string, number>>;
 }
@@ -350,6 +367,17 @@ function submitSuggestions(tx: Tx, batch: SuggestionBatch): SubmitSuggestionsRes
     ...batch.decisionReadings.map((r) => ({ kind: 'slack_thread' as const, id: subjectIds.thread(r.channelId, r.rootTs), no: r.threadObservationNo })),
   ];
   if (analyzed.some((o) => currentNo(o.kind, o.id) !== o.no)) return discard('observation_moved');
+  // CCR-6: a link judgment read one decision version and one observation of each side; if any moved on, the batch is stale.
+  const judgedStale = batch.linkJudgments.some((j) => {
+    const decision = read.getDecisionByThread(j.channelId, j.rootTs);
+    return (
+      decision === null ||
+      decision.currentVersionId !== j.decisionVersionId ||
+      currentNo('slack_thread', subjectIds.thread(j.channelId, j.rootTs)) !== j.threadObservationNo ||
+      currentNo('pr', subjectIds.pr(j.prNumber)) !== j.prObservationNo
+    );
+  });
+  if (judgedStale) return discard('observation_moved');
   // …every mapping version analyzed is current…
   const mappings = [...Object.entries(batch.captured.mappingVersions), ...batch.assessments.map((a) => [a.componentId, a.mappingVersion] as const)];
   if (mappings.some(([id, v]) => read.getComponent(id)?.mappingVersion !== v)) return discard('mapping_changed');
@@ -385,6 +413,7 @@ function publishAssessment(tx: Tx, personaId: string, s: AssessmentSuggestion): 
     changed_elements_json: JSON.stringify(s.changedElements),
     citations_json: JSON.stringify(s.citations),
     uncertain_reasons_json: JSON.stringify(s.uncertainReasons),
+    uncertain_reads_json: JSON.stringify(s.uncertainReads),
     source_observation_id: prObservation.id,
     updated_at: tx.now,
   };
@@ -479,7 +508,9 @@ function publishJudgment(tx: Tx, j: LinkJudgment): void {
   const scored = j.outcome.kind === 'scored' ? j.outcome : null;
   const unrelated = j.outcome.kind === 'no_suggestion' && j.outcome.agreement === 'unrelated';
   const judged = { observed_head_sha: j.prHeadSha, judged_at: tx.now };
-  const score = scored ? { confidence: scored.confidence, signals_json: JSON.stringify(scored.signals), rationale: scored.rationale } : {};
+  const score = scored
+    ? { confidence: scored.confidence, signals_json: JSON.stringify(scored.signals), rationale: scored.rationale, signals_disagree: scored.signalsDisagree ? 1 : 0 }
+    : { signals_disagree: 0 };
   const link = read.getLinkByPair(decision.id, j.prNumber);
   let id: number;
   let after: string;
@@ -500,6 +531,7 @@ function publishJudgment(tx: Tx, j: LinkJudgment): void {
       ai_decision_version_id: versionId,
       ai_confidence: scored?.confidence ?? null,
       ai_rationale: scored?.rationale ?? null,
+      ai_signals_disagree: scored?.signalsDisagree ? 1 : 0,
       ai_judged_head_sha: j.prHeadSha,
       ...judged,
     });
@@ -545,6 +577,7 @@ function finishRun(tx: Tx, input: FinishRunInput): FinishRunResult {
         window: { since: run.since, until: run.upperBound, kind: run.windowKind },
         coverage: input.coverage,
         updatedAt: tx.now,
+        partialReasons: input.status === 'partial' ? [...new Set(input.partialReasons)] : [],
       };
       write.saveView(run.personaId, run.taskId, run.id, view);
       tx.audit('catchup_state', stateId, 'view', { lastRunId: state.lastRunId }, { lastRunId: run.id });

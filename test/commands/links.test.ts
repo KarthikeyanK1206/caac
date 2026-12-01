@@ -2,22 +2,15 @@
 // prObservationId → CHANGED (command halves of §14.52, §14.70, §14.83); a material version flags and
 // re-queues a decided link (V5); an AI judgment on a decided row goes only into ai_* (W-3); not_suggested
 // rows stay out of the queue and counts (K3); X2 resurfacing and OV6-5; UD-29.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { linkItemSchema } from '#shared/dto/links.ts';
-import type { LinkJudgment } from '../../server/commands/pipeline-api.ts';
-import { CH, D, failure, harness, ok, REPLY, REPLY2, ROOT, SHA1, SHA2 } from './harness.ts';
-import { resetRuleDoubles } from './rules-doubles.ts';
+import { CH, D, failure, harness, ok, REPLY, REPLY2, ROOT, SHA1, SHA2, type LooseJudgment } from './harness.ts';
 
-vi.mock('../../server/rules/availability.ts', async () => ({ availability: (await import('./rules-doubles.ts')).availability }));
-vi.mock('../../server/rules/materiality.ts', async () => ({ isMaterialChange: (await import('./rules-doubles.ts')).isMaterialChange }));
-vi.mock('../../server/rules/decisionFlags.ts', async () => ({ decisionFlags: (await import('./rules-doubles.ts')).decisionFlags }));
-vi.mock('../../server/rules/linkFlags.ts', async () => ({ linkFlags: (await import('./rules-doubles.ts')).linkFlags }));
 
-beforeEach(() => resetRuleDoubles());
 
 type H = ReturnType<typeof harness>;
-const scored = (head = SHA1, pr = 7): LinkJudgment => ({ channelId: CH, rootTs: ROOT, prNumber: pr, prHeadSha: head, outcome: { kind: 'scored', confidence: 'high', signals: ['explicit_reference'], rationale: 'It references the decision.' } });
-const none = (agreement: 'unrelated' | 'related' | 'unclear', head = SHA1, pr = 7): LinkJudgment => ({ channelId: CH, rootTs: ROOT, prNumber: pr, prHeadSha: head, outcome: { kind: 'no_suggestion', agreement } });
+const scored = (head = SHA1, pr = 7): LooseJudgment => ({ channelId: CH, rootTs: ROOT, prNumber: pr, prHeadSha: head, outcome: { kind: 'scored', confidence: 'high', signals: ['explicit_reference'], rationale: 'It references the decision.' } });
+const none = (agreement: 'unrelated' | 'related' | 'unclear', head = SHA1, pr = 7): LooseJudgment => ({ channelId: CH, rootTs: ROOT, prNumber: pr, prHeadSha: head, outcome: { kind: 'no_suggestion', agreement } });
 const link = (h: H) =>
   h.row<{ id: number; state: string; version: number; decision_version_id: number; ai_decision_version_id: number | null; ai_confidence: string | null; ai_judged_head_sha: string | null; judged_at: string | null; rejected_at_head_sha: string | null; confidence: string | null }>(
     'SELECT * FROM pr_link',

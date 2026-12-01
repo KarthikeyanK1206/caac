@@ -4,16 +4,10 @@
 // review or Suggested stay allowed.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { CH, D, failure, harness, ok, ROOT, SHA1 } from './harness.ts';
-import { availability, resetRuleDoubles } from './rules-doubles.ts';
 
-vi.mock('../../server/rules/availability.ts', async () => ({ availability: (await import('./rules-doubles.ts')).availability }));
-vi.mock('../../server/rules/materiality.ts', async () => ({ isMaterialChange: (await import('./rules-doubles.ts')).isMaterialChange }));
-vi.mock('../../server/rules/decisionFlags.ts', async () => ({ decisionFlags: (await import('./rules-doubles.ts')).decisionFlags }));
-vi.mock('../../server/rules/linkFlags.ts', async () => ({ linkFlags: (await import('./rules-doubles.ts')).linkFlags }));
 
-beforeEach(() => resetRuleDoubles());
 
 type H = ReturnType<typeof harness>;
 
@@ -93,13 +87,6 @@ describe('impacts', () => {
     expect(h.row<{ state: string }>('SELECT state FROM review_item').state).toBe('needs_review');
   });
 
-  it('commands use the availability function: forcing it unavailable refuses Confirm', () => {
-    const h = harness();
-    impact(h);
-    availability.mockReturnValue('unavailable');
-    expect(failure(act(h, 'confirm')).code).toBe('EVIDENCE_UNAVAILABLE');
-    expect(availability).toHaveBeenCalled();
-  });
 });
 
 describe('links and decisions', () => {

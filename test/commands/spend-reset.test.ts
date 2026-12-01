@@ -1,19 +1,13 @@
 // Spend ledger (plan §11 tests first "Spend"; §14.37 ledger half; R2-12, V-23, INV-31) and reset
 // ("Reset"; design §9 item 5; INV-18, FR-EV-04, A-7).
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Baseline } from '#shared/baseline.ts';
 import { fixtureTs } from '#shared/fixtures/time.ts';
 import type { ReserveSpendInput } from '../../server/commands/spend-api.ts';
 import { TABLE_CLASSES } from '../../server/store/tableClasses.ts';
 import { CH, D, emptyBaseline, failure, harness, ok, RUN } from './harness.ts';
-import { resetRuleDoubles } from './rules-doubles.ts';
 
-vi.mock('../../server/rules/availability.ts', async () => ({ availability: (await import('./rules-doubles.ts')).availability }));
-vi.mock('../../server/rules/materiality.ts', async () => ({ isMaterialChange: (await import('./rules-doubles.ts')).isMaterialChange }));
-vi.mock('../../server/rules/decisionFlags.ts', async () => ({ decisionFlags: (await import('./rules-doubles.ts')).decisionFlags }));
-vi.mock('../../server/rules/linkFlags.ts', async () => ({ linkFlags: (await import('./rules-doubles.ts')).linkFlags }));
 
-beforeEach(() => resetRuleDoubles());
 
 const attempt = (cost: number): ReserveSpendInput => ({ runId: null, purpose: 'explain_impact', model: 'fixture-model-1', maxInputTokens: 8000, maxOutputTokens: 300, reservedMaxCost: cost });
 

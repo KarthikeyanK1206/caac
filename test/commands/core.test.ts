@@ -1,16 +1,10 @@
 // Command core (plan §11 tests first, "Core" and "Scoping"): one audit row per mutation in its
 // transaction (INV-12); a stale epoch → RESET with nothing written (§14.13, INV-17); a stale version →
 // CONFLICT with the current state; another persona's objects → NOT_FOUND with no audit row (§14.36, INV-32).
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { failure, harness, ok, RUN, SHA1 } from './harness.ts';
-import { resetRuleDoubles } from './rules-doubles.ts';
 
-vi.mock('../../server/rules/availability.ts', async () => ({ availability: (await import('./rules-doubles.ts')).availability }));
-vi.mock('../../server/rules/materiality.ts', async () => ({ isMaterialChange: (await import('./rules-doubles.ts')).isMaterialChange }));
-vi.mock('../../server/rules/decisionFlags.ts', async () => ({ decisionFlags: (await import('./rules-doubles.ts')).decisionFlags }));
-vi.mock('../../server/rules/linkFlags.ts', async () => ({ linkFlags: (await import('./rules-doubles.ts')).linkFlags }));
 
-beforeEach(() => resetRuleDoubles());
 
 /** A persona's review item on PR 7 × cmp-a, with fresh evidence. */
 function withImpact(h: ReturnType<typeof harness>, personaId = 'alex') {
@@ -132,6 +126,7 @@ describe('owner scoping (§14.36 command half, INV-32)', () => {
       coverage: { slackThreadsSince: null, knownThreads: null },
       view: { cardIds: [], pinnedAssessmentIds: [] },
       explainPin: null,
+      partialReasons: [],
       stageTimingsMs: {},
       totals: {},
     });

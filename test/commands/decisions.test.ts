@@ -2,17 +2,11 @@
 // INV-21); a materially different reading is a pending version and the human status stays on its version
 // (§14.29 command half, R2-1); stale bindings → CHANGED (OV-4); Superseded needs supersededBy
 // (§14.58 command half, OV4-15); OV6-9's offered statuses; re-confirm and reaffirm (V3, UD-28).
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { decisionDetailSchema, decisionListItemSchema } from '#shared/dto/decisions.ts';
 import { CH, D, failure, harness, ok, REPLY, REPLY2, ROOT } from './harness.ts';
-import { isMaterialChange, resetRuleDoubles } from './rules-doubles.ts';
 
-vi.mock('../../server/rules/availability.ts', async () => ({ availability: (await import('./rules-doubles.ts')).availability }));
-vi.mock('../../server/rules/materiality.ts', async () => ({ isMaterialChange: (await import('./rules-doubles.ts')).isMaterialChange }));
-vi.mock('../../server/rules/decisionFlags.ts', async () => ({ decisionFlags: (await import('./rules-doubles.ts')).decisionFlags }));
-vi.mock('../../server/rules/linkFlags.ts', async () => ({ linkFlags: (await import('./rules-doubles.ts')).linkFlags }));
 
-beforeEach(() => resetRuleDoubles());
 
 type H = ReturnType<typeof harness>;
 const dec = (h: H, id = 'DEC-1') =>
@@ -242,14 +236,12 @@ describe('re-confirm and reaffirm (V3, UD-28)', () => {
     expect(item.state).toBe('confirmed');
   });
 
-  it('materiality is decided by rules/materiality (the double here): a non-material reading never makes a version', () => {
+  it('materiality is decided by rules/materiality: a whitespace-only summary change never makes a version', () => {
     const h = harness();
     h.decision();
-    isMaterialChange.mockReturnValue(false);
     h.observeThread({ [ROOT]: D(1), [REPLY]: D(2), [REPLY2]: D(3) });
-    ok(h.submit({ decisionReadings: [h.reading({ summary: 'Something else entirely' })] }));
+    ok(h.submit({ decisionReadings: [h.reading({ summary: '  Adopt   the new field ' })] }));
     expect(h.count('decision_version')).toBe(1);
-    expect(isMaterialChange).toHaveBeenCalled();
   });
 });
 

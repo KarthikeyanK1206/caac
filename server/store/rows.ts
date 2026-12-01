@@ -14,6 +14,7 @@ import type {
   MappingStatus,
   NextAction,
   PairLinkSignal,
+  PartialReason,
   PrState,
   RelevanceLabel,
   RelevanceSignal,
@@ -199,9 +200,12 @@ export interface LinkRow {
   readonly confidence: LinkConfidence | null;
   readonly signals: readonly PairLinkSignal[];
   readonly rationale: string | null;
+  /** CCR-3: S = unrelated while E is present (V12). */
+  readonly signalsDisagree: boolean;
   readonly aiDecisionVersionId: number | null;
   readonly aiConfidence: LinkConfidence | null;
   readonly aiRationale: string | null;
+  readonly aiSignalsDisagree: boolean;
   readonly aiJudgedHeadSha: string | null;
   readonly observedHeadSha: string | null;
   readonly rejectedAtHeadSha: string | null;
@@ -221,9 +225,11 @@ export const toLink = (r: Raw): LinkRow => ({
   confidence: strOrNull(r.confidence) as LinkConfidence | null,
   signals: json<PairLinkSignal[]>(r.signals_json),
   rationale: strOrNull(r.rationale),
+  signalsDisagree: num(r.signals_disagree) === 1,
   aiDecisionVersionId: numOrNull(r.ai_decision_version_id),
   aiConfidence: strOrNull(r.ai_confidence) as LinkConfidence | null,
   aiRationale: strOrNull(r.ai_rationale),
+  aiSignalsDisagree: num(r.ai_signals_disagree) === 1,
   aiJudgedHeadSha: strOrNull(r.ai_judged_head_sha),
   observedHeadSha: strOrNull(r.observed_head_sha),
   rejectedAtHeadSha: strOrNull(r.rejected_at_head_sha),
@@ -331,6 +337,8 @@ export interface SavedView {
     readonly knownThreads: { readonly refreshed: number; readonly total: number } | null;
   };
   readonly updatedAt: string;
+  /** CCR-2: each Partial reason once, for the banner (DR3-3). */
+  readonly partialReasons: readonly PartialReason[];
 }
 
 export interface CatchupStateRow {

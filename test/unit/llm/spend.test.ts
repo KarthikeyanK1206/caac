@@ -2,7 +2,7 @@
 // requests near the cap never push settled + outstanding above it; the reservation is max tokens ×
 // price; a retry reserves separately; a refusal makes zero provider calls; a crash after dispatch
 // leaves the reservation counted against its own day. The same properties against WP4's real ledger
-// wait for WP4.
+// are in test/commands/spend-gateway.test.ts.
 import { describe, expect, it } from 'vitest';
 import type { LlmOutput } from '#shared/llm/schemas.ts';
 import { createLlmGateway } from '../../../server/llm/gateway.ts';
@@ -109,5 +109,5 @@ describe('the spend cap (§14.37 unit half)', () => {
     expect(ledger.violations).toEqual([]);
   });
 
-  it.todo('[awaits WP4] the same race, maximum-output, retry and crash-after-dispatch properties hold against createSpendCommands on in-memory SQLite');
+  // The same properties against the real ledger: test/commands/spend-gateway.test.ts.
 });

@@ -1,16 +1,10 @@
 // Undo-latest (plan §11 tests first "Undo"; D10, V-21, design §9 item 6): another persona's later action
 // → CONFLICT showing it; repeated undo walks back to v1 (§14.4 command half); undoing a re-confirm brings
 // "Changed since analysis" back (K-6); undo never moves current_version_id and skips system events.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { CH, D, failure, harness, ok, REPLY, REPLY2, ROOT, SHA1 } from './harness.ts';
-import { resetRuleDoubles } from './rules-doubles.ts';
 
-vi.mock('../../server/rules/availability.ts', async () => ({ availability: (await import('./rules-doubles.ts')).availability }));
-vi.mock('../../server/rules/materiality.ts', async () => ({ isMaterialChange: (await import('./rules-doubles.ts')).isMaterialChange }));
-vi.mock('../../server/rules/decisionFlags.ts', async () => ({ decisionFlags: (await import('./rules-doubles.ts')).decisionFlags }));
-vi.mock('../../server/rules/linkFlags.ts', async () => ({ linkFlags: (await import('./rules-doubles.ts')).linkFlags }));
 
-beforeEach(() => resetRuleDoubles());
 
 type H = ReturnType<typeof harness>;
 const dec = (h: H) => h.row<{ current_version_id: number; human_version_id: number | null; human_status: string | null; human_by: string | null; version: number }>('SELECT * FROM decision');
