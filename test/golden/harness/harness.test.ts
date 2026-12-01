@@ -20,8 +20,8 @@ describe('fixture personas (A-5, A-8)', () => {
     expect(fixturePersona(studyPersonaId()).displayName).toBe('Alex');
   });
 
-  it('tasks are the open issues assigned to the persona\'s login: Alex #1 and #2, Priya #3, Sam none', () => {
-    expect(tasksOf(scenario, 'alex')).toEqual([1, 2]);
+  it('tasks are the open issues assigned to the persona\'s login: Alex #1, #2 and #4, Priya #3, Sam none', () => {
+    expect(tasksOf(scenario, 'alex')).toEqual([1, 2, 4]);
     expect(tasksOf(scenario, 'priya')).toEqual([3]);
     expect(tasksOf(scenario, 'sam')).toEqual([]);
   });
@@ -69,15 +69,17 @@ describe('reportKeys (the "report keys" mode that names the LLM fixtures, plan Â
       `create ${v} drafts`,
       'catchup alex #1',
       'catchup alex #2',
+      'catchup alex #4',
       'catchup priya #3',
       'scan alex',
       'catchup alex #1',
       'catchup alex #2',
+      'catchup alex #4',
       'catchup priya #3',
       'close',
     ];
-    expect(REPORT_KEYS_VARIANTS).toEqual(['none', '5a']);
+    expect(REPORT_KEYS_VARIANTS).toEqual(['none', '5a', '5b']);
     expect(log).toEqual(REPORT_KEYS_VARIANTS.flatMap(perVariant));
-    expect(calls.map((c) => c.variant)).toEqual(REPORT_KEYS_VARIANTS.flatMap((v) => Array<string>(6).fill(v)));
+    expect(calls.map((c) => c.variant)).toEqual(REPORT_KEYS_VARIANTS.flatMap((v) => Array<string>(8).fill(v)));
   });
 });

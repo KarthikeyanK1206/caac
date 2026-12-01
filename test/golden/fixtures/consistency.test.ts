@@ -50,8 +50,8 @@ describe('the fixture tree', () => {
     const top = readdirSync(FIXTURES_DIR).sort();
     expect(top).toEqual(['README.md', 'baselines', 'llm-drafts', 'scenario']);
     const slack = readdirSync(join(FIXTURES_DIR, 'scenario/slack')).sort();
-    expect(slack).toEqual(['T1.json', 'T2.json', 'T3.json', 'T4a.json', 'T4b.json', 'channels.json']);
-    expect(readdirSync(join(FIXTURES_DIR, 'scenario/github/prs')).sort()).toEqual(['A.json', 'B.json', 'C.json', 'D.json', 'E.json', 'F.json']);
+    expect(slack).toEqual(['T1.json', 'T2.json', 'T3.json', 'T4a.json', 'T4b.json', 'T5.json', 'channels.json']);
+    expect(readdirSync(join(FIXTURES_DIR, 'scenario/github/prs')).sort()).toEqual(['A.json', 'B.json', 'C.json', 'D.json', 'E.json', 'F.json', 'G.json']);
   });
 
   it('every derived field is current (`node scripts/fixture-tools.ts check`)', () => {
@@ -77,7 +77,7 @@ describe('Slack fixtures', () => {
   });
 
   it('the file name is the thread key, and keys are unique', () => {
-    expect(s.threads.map((t) => t.key).sort()).toEqual(['T1', 'T2', 'T3', 'T4a', 'T4b']);
+    expect(s.threads.map((t) => t.key).sort()).toEqual(['T1', 'T2', 'T3', 'T4a', 'T4b', 'T5']);
   });
 
   it('every message lies inside the default 14-day window, before reset, with replies after their root', () => {
@@ -227,9 +227,14 @@ describe('baseline (runbook Part E; A-7)', () => {
 
   it('mappings point at files on main and operations in the contract; the verifier is a persona', () => {
     const contract = loadYaml(s.mainFiles.get(sources.github.contractPath)!) as { paths: Record<string, Record<string, unknown>> };
+    // UD-30 / C-1: the contract stays as the runbook has it, so GET /orders (served by routes/orders.ts) is the one mapped operation it doesn't list.
+    const outsideContract = new Set(['GET /orders']);
     for (const c of b.components) {
       for (const p of c.paths) expect(s.mainFiles.has(p), p).toBe(true);
-      for (const e of c.endpoints) expect(contract.paths[e.pathTemplate]?.[e.method.toLowerCase()], `${e.method} ${e.pathTemplate}`).toBeDefined();
+      for (const e of c.endpoints) {
+        if (outsideContract.has(`${e.method} ${e.pathTemplate}`)) continue;
+        expect(contract.paths[e.pathTemplate]?.[e.method.toLowerCase()], `${e.method} ${e.pathTemplate}`).toBeDefined();
+      }
       if (c.verified) expect(fixturePersonas().some((p) => p.id === c.verified!.by)).toBe(true);
     }
   });
@@ -385,12 +390,26 @@ describe('LLM output drafts (fixtures/llm-drafts; plan §13.1 "LLM outputs")', (
     const status = (key: string) => (drafts.defaults.extract_decisions.find((d) => d.thread === key)?.output as { candidates: Array<{ status: string }> } | undefined)?.candidates.map((c) => c.status);
     expect(status('T1')).toEqual(['likely_agreed']);
     expect(status('T2')).toEqual(['unresolved']);
+    expect(status('T5')).toEqual(['likely_agreed']);
     expect(status('T4a')).toEqual([]);
     expect(status('T4b')).toEqual([]);
     expect(drafts.defaults.extract_decisions.find((d) => d.thread === 'T3')).toBeUndefined();
     const agreement = Object.fromEntries(drafts.defaults.judge_link.map((p) => [`${p.thread}×${p.pr}`, p.agreement]));
-    expect(agreement).toEqual({ 'T1×A': 'implements', 'T1×B': 'unrelated', 'T1×C': 'unrelated', 'T2×A': 'unrelated', 'T2×B': 'related', 'T2×C': 'unrelated' });
-    expect(drafts.defaults.explain_impact.map((d) => `${d.pr}×${d.component}`).sort()).toEqual(['A×profile-settings', 'B×profile-settings', 'C×notification-preferences']);
+    expect(agreement).toEqual({
+      'T1×A': 'implements',
+      'T1×B': 'unrelated',
+      'T1×C': 'unrelated',
+      'T1×G': 'unrelated',
+      'T2×A': 'unrelated',
+      'T2×B': 'related',
+      'T2×C': 'unrelated',
+      'T2×G': 'unrelated',
+      'T5×A': 'unrelated',
+      'T5×B': 'unrelated',
+      'T5×C': 'unrelated',
+      'T5×G': 'unrelated',
+    });
+    expect(drafts.defaults.explain_impact.map((d) => `${d.pr}×${d.component}`).sort()).toEqual(['A×profile-settings', 'B×profile-settings', 'C×notification-preferences', 'G×order-history']);
   });
 
   it('variant 5a overrides only T2\'s extraction, to likely_agreed citing Sam\'s non-agreeing reply (D11, OVC1)', () => {
@@ -444,9 +463,48 @@ describe('alignment with the other lanes', () => {
 });
 
 describe('5b scenario amendment (UD-30, docs/plans/wp7-5b-amendment-draft.md)', () => {
-  it.todo('[awaits UD-30] T5.json: Priya\'s root naming GET /orders and Sam\'s "+1, agreed.", inside ±7 days of PR-G');
-  it.todo('[awaits UD-30] issue #4 "Build order history component" assigned to Alex; prs/G.json (#11) with its head ordersCsv.ts');
-  it.todo('[awaits UD-30] main gains OrderHistory.tsx and useOrders.ts; the baseline maps OrderHistory → GET /orders (orders, useOrders), verified by Priya, linked to #4');
-  it.todo('[awaits UD-30] drafts: T5 likely_agreed; PR-G × OrderHistory explanation; T5 × PR-G unrelated by default; variant-5b.json overrides it to implements');
-  it.todo('[awaits UD-30] PR-F\'s title, body and patch never name /orders or OrderHistory, so it stays Excluded for #4 (S-4 unchanged)');
+  const alex = () => fixturePersona('alex').githubLogin;
+
+  it('T5.json: Priya\'s root naming GET /orders and Sam\'s "+1, agreed.", inside ±7 days of PR-G', () => {
+    const t5 = threadByKey(s, 'T5');
+    expect(t5.messages.map((m) => m.user)).toEqual([fixturePersona('priya').slackUserId, fixturePersona('sam').slackUserId]);
+    expect(t5.messages[0]!.text).toContain('`GET /orders`');
+    expect(t5.messages[1]!.text).toBe('+1, agreed.');
+    const g = prByKey(s, 'G');
+    expect(Math.abs(g.createdOffsetMinutes - t5.messages[0]!.id.offsetMinutes)).toBeLessThanOrEqual(7 * 24 * 60);
+    expect(g.body).not.toMatch(/DEC-\d|slack-permalink/);
+  });
+
+  it('issue #4 "Build order history component" is Alex\'s; PR-G is #11, open, and changes only ordersCsv.ts without touching the contract', () => {
+    expect(s.issues.issues.find((i) => i.number === 4)).toMatchObject({ title: 'Build order history component', assignees: [alex()], state: 'open' });
+    const g = prByKey(s, 'G');
+    expect(g).toMatchObject({ number: 11, state: 'open' });
+    expect(g.files.map((f) => f.path)).toEqual(['backend/src/export/ordersCsv.ts']);
+    expect(g.files[0]!.patch).toContain('formatLocal');
+  });
+
+  it('main gains OrderHistory.tsx and useOrders.ts; the baseline maps OrderHistory → GET /orders (orders, useOrders), verified by Priya, linked to #4', () => {
+    expect(s.mainFiles.has('frontend/src/components/OrderHistory.tsx')).toBe(true);
+    expect(s.mainFiles.has('frontend/src/hooks/useOrders.ts')).toBe(true);
+    const c = s.baseline.components.find((x) => x.name === 'OrderHistory')!;
+    expect(c.endpoints).toEqual([{ method: 'GET', pathTemplate: '/orders', responseIdentifiers: ['orders', 'useOrders'] }]);
+    expect(c.verified?.by).toBe('priya');
+    expect(s.baseline.taskComponents).toContainEqual({ taskId: 4, componentId: c.id });
+  });
+
+  it('drafts: T5 likely_agreed; PR-G × OrderHistory explanation; T5 × PR-G unrelated by default; variant-5b.json overrides it to implements and nothing else', () => {
+    const g = drafts.defaults.judge_link.find((p) => p.thread === 'T5' && p.pr === 'G')!;
+    expect(g.agreement).toBe('unrelated');
+    const v = drafts.variants.get('5b')!;
+    expect(v.extract_decisions).toEqual([]);
+    expect(v.explain_impact).toEqual([]);
+    expect(v.judge_link.map((p) => `${p.thread}×${p.pr}:${p.agreement}`)).toEqual(['T5×G:implements']);
+    expect(drafts.defaults.explain_impact.find((d) => d.pr === 'G')?.output).toMatchObject({ next_actions: ['review_pr'], cited_ids: [] });
+  });
+
+  it('PR-F\'s title, body and patch never name /orders or OrderHistory, so it stays Excluded for #4 (S-4 unchanged)', () => {
+    const f = prByKey(s, 'F');
+    const text = [f.title, f.body, ...f.files.map((x) => x.patch ?? '')].join('\n');
+    expect(text).not.toMatch(/\/orders|OrderHistory/);
+  });
 });

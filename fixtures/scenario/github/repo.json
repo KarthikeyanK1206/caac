@@ -2,7 +2,7 @@
   "owner": "caac-fixture",
   "name": "caac-demo-target",
   "defaultBranch": "main",
-  "headSha": "b530c61fa9fe6432b7e228a11dcff18bff114ba9",
+  "headSha": "ea291bbd83fe26bfc9c98bdfd2c6f5bc79224739",
   "files": [
     {
       "path": ".github/workflows/ci.yml",
@@ -41,12 +41,20 @@
       "blobSha": "cd0359c204782ed0558503c9903857995e96e739"
     },
     {
+      "path": "frontend/src/components/OrderHistory.tsx",
+      "blobSha": "fb05f683cfe59659a618d16cdf6b0b113f7b7c25"
+    },
+    {
       "path": "frontend/src/components/ProfileSettings.tsx",
       "blobSha": "22c4ab4145c729f92d96039aec4f21495b48f4dc"
     },
     {
       "path": "frontend/src/hooks/useNotificationPreferences.ts",
       "blobSha": "9429ae12b88baf3c048b03babf24631e8d28f39c"
+    },
+    {
+      "path": "frontend/src/hooks/useOrders.ts",
+      "blobSha": "2e01e344a4aa5c79c6fec27370049a722ebab8fd"
     },
     {
       "path": "frontend/src/hooks/useUserProfile.ts",

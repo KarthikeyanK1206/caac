@@ -62,7 +62,7 @@ function partCThreads(key: string): RunbookThread[] {
 }
 
 describe('Part C: every quoted Slack message equals its fixture (text, author, channel, structure)', () => {
-  it.each(['T1', 'T2', 'T3', 'T4'])('%s', (key) => {
+  it.each(['T1', 'T2', 'T3', 'T4', 'T5'])('%s', (key) => {
     const expected = partCThreads(key);
     const fixtures = s.threads.filter((t) => new RegExp(`^${key}[a-z]?$`).test(t.key)).sort((a, b) => (a.key < b.key ? -1 : 1));
     expect(expected.length).toBeGreaterThan(0);
@@ -81,7 +81,6 @@ describe('Part C: every quoted Slack message equals its fixture (text, author, c
     }
   });
 
-  it.todo('[awaits UD-30] T5 equals the amended runbook text (Priya\'s root naming GET /orders; Sam\'s "+1, agreed.")');
 });
 
 describe('Part D: repository files', () => {
@@ -112,14 +111,16 @@ describe('Part D: repository files', () => {
     expect([...blocks.keys()].sort()).toEqual([
       'backend/openapi.yaml',
       'frontend/src/components/NotificationPreferences.tsx',
+      'frontend/src/components/OrderHistory.tsx',
       'frontend/src/components/ProfileSettings.tsx',
+      'frontend/src/hooks/useOrders.ts',
     ]);
     for (const [path, content] of blocks) expect(s.mainFiles.get(path), path).toBe(content);
   });
 
   it('the issues table matches issues.json (number, title, assignee)', () => {
     const rows = partD.map((l) => /^\s*\| #(\d+) \| ([^|]+?) \| (\w+) \|\s*$/.exec(l)).filter((m) => m !== null);
-    expect(rows.length).toBe(3);
+    expect(rows.length).toBe(4);
     expect(s.issues.issues.map((i) => ({ number: i.number, title: i.title, assignees: i.assignees, state: i.state }))).toEqual(
       rows.map((m) => ({ number: Number(m[1]), title: m[2], assignees: [personaByName(m[3]!).githubLogin], state: 'open' })),
     );
@@ -135,7 +136,7 @@ describe('Part D: repository files', () => {
       expect(rows.map((r) => r.key)).toEqual(['A', 'B', 'C', 'D', 'E', 'F', 'G']);
     });
 
-    it.each(['A', 'B', 'C', 'D', 'E', 'F'])('PR-%s', (key) => {
+    it.each(['A', 'B', 'C', 'D', 'E', 'F', 'G'])('PR-%s', (key) => {
       const row = rows.find((r) => r.key === key)!;
       const pr = prByKey(s, key);
       expect({ title: pr.title, author: pr.author, state: pr.state }).toEqual({ title: row.title, author: personaByName(row.author).githubLogin, state: row.state });
@@ -154,7 +155,6 @@ describe('Part D: repository files', () => {
       }
     });
 
-    it.todo('[awaits UD-30] PR-G equals the amended row (change and body naming GET /orders)');
   });
 });
 
@@ -165,7 +165,7 @@ describe('Part E: the baseline seed', () => {
     const mappings = partE
       .map((l) => /Mapping (\w+) \(`([^`]+)`\) → `(\w+) ([^`]+)`, response identifiers ((?:`\w+`(?:, )?)+), \*\*(verified|not verified)\*\*(?: by (\w+))?/.exec(l))
       .filter((m) => m !== null);
-    expect(mappings.length).toBe(2);
+    expect(mappings.length).toBe(3);
     expect(
       s.baseline.components.map((c) => ({
         name: c.name,
@@ -204,5 +204,4 @@ describe('Part E: the baseline seed', () => {
     expect(roster.studyPersonaId).toBe(personaByName(name).id);
   });
 
-  it.todo('[awaits UD-30] the OrderHistory mapping and the issue #4 task link equal the amended Part E');
 });

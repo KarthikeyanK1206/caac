@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **Draft for owner approval**, 2026-11-29. Nothing here is applied yet: the runbook, the RA and the design are unchanged, and the T5, PR-G, issue #4, order-history and 5b fixtures aren't written (plan §13.0). |
+| Status | **Approved 2026-12-01** with C-1 (keep `openapi.yaml` unchanged) and C-2 (OrderHistory verified by Priya), and applied: runbook Parts C–E, RA v1.9 (§12 S-5b, UD-30), design §15, and the T5, PR-G, issue #4, OrderHistory and 5b fixtures. |
 | Author | WP7 lane (`wp7-fixtures`) |
 | Decision it implements | Plan §3.1 P-2 = A: amend the scenario, not the architecture. Design §5 (prefilter, stage 6) and D7 stay as written. |
 | What you approve | §3 (runbook texts), §4 (RA texts), §5 (UD-30), and the two choices in §2. §6 lists the expected results the golden tests will assert. |

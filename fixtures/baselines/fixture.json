@@ -41,6 +41,28 @@
       ],
       "mappingVersion": 1,
       "verified": null
+    },
+    {
+      "id": "order-history",
+      "name": "OrderHistory",
+      "paths": [
+        "frontend/src/components/OrderHistory.tsx"
+      ],
+      "endpoints": [
+        {
+          "method": "GET",
+          "pathTemplate": "/orders",
+          "responseIdentifiers": [
+            "orders",
+            "useOrders"
+          ]
+        }
+      ],
+      "mappingVersion": 1,
+      "verified": {
+        "by": "priya",
+        "atOffsetMinutes": -10080
+      }
     }
   ],
   "taskComponents": [
@@ -51,6 +73,10 @@
     {
       "taskId": 2,
       "componentId": "notification-preferences"
+    },
+    {
+      "taskId": 4,
+      "componentId": "order-history"
     }
   ],
   "observations": [

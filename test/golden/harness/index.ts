@@ -97,8 +97,8 @@ export const createGoldenHarness: HarnessFactory = async () => {
   throw new HarnessNotWiredError();
 };
 
-/** Variants the report-keys run covers. 5b joins after the owner approves UD-30 (plan §13.0). */
-export const REPORT_KEYS_VARIANTS: readonly Variant[] = ['none', '5a'];
+/** Variants the report-keys run covers (5b joined with the approved UD-30 amendment, plan §13.0). */
+export const REPORT_KEYS_VARIANTS: readonly Variant[] = ['none', '5a', '5b'];
 
 /**
  * Report keys (plan §13.1): run the base scenario once per variant with the draft provider and return

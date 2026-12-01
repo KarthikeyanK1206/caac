@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Status | v1.8 — amended 2026-11-28 by UD-8…UD-14 (architecture review), UD-15…UD-16 (design review) and UD-17 (Codex round-2 review), and 2026-11-29 by UD-18…UD-23 (round-3 eng review), UD-24 (round-4 eng review), UD-25…UD-26 (round-5 eng review) and UD-27 (round-6 eng review), and by UD-28…UD-29 (WP0 checkpoint, 2026-11-29); see `docs/architecture/revised-design.md` §15 and §21–§26. Items marked **P** are proposed defaults: confirm or change them before building the feature they affect. |
+| Status | v1.9 — amended 2026-11-28 by UD-8…UD-14 (architecture review), UD-15…UD-16 (design review) and UD-17 (Codex round-2 review), and 2026-11-29 by UD-18…UD-23 (round-3 eng review), UD-24 (round-4 eng review), UD-25…UD-26 (round-5 eng review) and UD-27 (round-6 eng review), by UD-28…UD-29 (WP0 checkpoint, 2026-11-29) and by UD-30 (5b scenario amendment, 2026-12-01); see `docs/architecture/revised-design.md` §15 and §21–§26. Items marked **P** are proposed defaults: confirm or change them before building the feature they affect. |
 | Date | 2026-11-28 |
-| Inputs | `Requirements/ASN - 01.pdf` (A1), `ASN - 02.pdf` (A2), `ASN - 03.pdf` (A3, including mockups A3-M); course slides L1 (Lecture 1 logistics), L8, L21; user decisions UD-1…UD-29 (§11.4) |
+| Inputs | `Requirements/ASN - 01.pdf` (A1), `ASN - 02.pdf` (A2), `ASN - 03.pdf` (A3, including mockups A3-M); course slides L1 (Lecture 1 logistics), L8, L21; user decisions UD-1…UD-30 (§11.4) |
 | Next step | Architecture proposals and approval (AGENTS.md step 3) come before any implementation. |
 
 ## 0. Conventions and glossary
@@ -575,6 +575,7 @@ Class: B = blocking (now resolved by a user decision) · I = important · O = op
 | UD-27 | (Round-6 eng review D6) Two more PR-state labels: "Closed — not merged" for a PR closed without merging, and "Merged into <branch> — not main" for a merge into a non-default branch. In both, a cited change is Potentially breaking and an uncited one "Impact uncertain", as for an open PR; only a merge into the default branch is Breaking. Amends FR-IE-12. |
 | UD-28 | (WP0 checkpoint Q1, 2026-11-29) After reading changed evidence, a member may reaffirm a decision marked Unresolved, Not a decision or Superseded, as a Confirmed decision is re-confirmed; Superseded keeps its superseding DEC-*y*. "Changed since analysis" clears only if the save succeeds against the thread observation the reviewer saw. A materially newer reading keeps the existing flow. Amends SM-1 and UD-19. |
 | UD-29 | (WP0 checkpoint Q2, 2026-11-29) A successful re-judgment that explicitly finds a Suggested link unrelated takes it out of the review queue; the link row is kept so the pair can resurface later. Failed or skipped judgments leave it Suggested; human-confirmed and human-rejected links keep their status. Amends SM-2. |
+| UD-30 | (Increment 1 plan P-2 = A, approved 2026-12-01) Planted error 5b needs a pair that the pipeline actually judges. The frontend persona gets a third task, an order-history component mapped to the orders list endpoint (`GET /orders`); T5 and PR-G both name that endpoint, so T5 passes the task's thread prefilter and PR-G is a candidate PR for it. The default `judge_link` result for the pair is `unrelated` (no link); variant 5b overrides it to `implements`. No architecture change. Amends §12 S-5b and UD-14. |
 
 ## 12. Reference scenario (P — derived from the A3 mockups)
 
@@ -606,7 +607,7 @@ Class: B = blocking (now resolved by a user decision) · I = important · O = op
 
 **S-5 — planted errors (study only; fixture variants).**
 - **5a:** the S-2 discussion is shown as "AI-inferred: Agreed — not verified". The S-2 thread includes a reply from a second author that is not agreement, so the planted output passes validation and is wrong only on the evidence (UD-10).
-- **5b:** a separately seeded decision thread and PR, whose PR body contains no DEC-n or permalink, is linked to the wrong PR, so the wrong link is the only suggestion for that decision (UD-14).
+- **5b:** a separately seeded decision thread (T5) and PR (PR-G) both name the orders list endpoint, to which the frontend persona's order-history task is mapped; the PR body contains no DEC-n or permalink. In the default scenario the AI judges the pair unrelated and no link is shown; the variant links the decision to that wrong PR, so the wrong link is the only suggestion for that decision (UD-14, UD-30).
 - **Measured (A3§6):** whether the participant detects the error, and whether they expand the full evidence ("expanded full evidence"); inline-excerpt use comes from think-aloud observation (UD-22).
 
 **S-6 (Could) — the ASN-01/02 pagination case.** Cursor-based pagination removes `totalPages`, which ProductList uses.
