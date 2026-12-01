@@ -116,7 +116,17 @@ function headSnapshot(base: ReadonlyMap<string, string>, files: readonly PullFil
   return snapshot;
 }
 
-function build(scenario: FixtureScenario, resetAt: string): State {
+/** `{{slack-permalink:<channelId>:<offsetMinutes>:<seq>}}` in a PR body → that message's permalink at this reset time. */
+const PERMALINK_TOKEN = /\{\{slack-permalink:([A-Z0-9]+):(-?\d+):(\d+)\}\}/g;
+export function expandPermalinks(text: string, resetAt: string, permalink: (channelId: string, ts: string) => string): string {
+  return text.replace(PERMALINK_TOKEN, (_, channelId: string, offset: string, seq: string) =>
+    permalink(channelId, fixtureTs(resetAt, { offsetMinutes: Number(offset), seq: Number(seq) })),
+  );
+}
+
+type Permalink = (channelId: string, ts: string) => string;
+
+function build(scenario: FixtureScenario, resetAt: string, permalink: Permalink): State {
   const channels = new Map<string, Channel>();
   for (const c of scenario.slack.channels.channels) channels.set(c.id, { id: c.id, name: c.name, messages: new Map() });
   for (const thread of scenario.slack.threads) {
@@ -148,7 +158,7 @@ function build(scenario: FixtureScenario, resetAt: string): State {
     prs.set(p.number, {
       number: p.number,
       title: p.title,
-      body: p.body,
+      body: expandPermalinks(p.body, resetAt, permalink),
       author: p.author,
       state: p.state,
       baseRef: p.baseRef,
@@ -163,10 +173,14 @@ function build(scenario: FixtureScenario, resetAt: string): State {
   return { resetAt, channels, mainSha: repo.headSha, mainFiles, snapshots, prs };
 }
 
-export function createFixtureWorld(scenario: FixtureScenario, options: { readonly clock: ClockPort; readonly resetAt: string }): FixtureWorld {
+export function createFixtureWorld(
+  scenario: FixtureScenario,
+  options: { readonly clock: ClockPort; readonly resetAt: string; readonly permalink?: Permalink },
+): FixtureWorld {
+  const permalink: Permalink = options.permalink ?? ((channelId, ts) => `https://fixture.invalid/archives/${channelId}/p${ts.replace('.', '')}`);
   const { clock } = options;
   const { repo, issues } = scenario.github;
-  let state = build(scenario, options.resetAt);
+  let state = build(scenario, options.resetAt, permalink);
 
   const nowTs = () => isoToSlackTs(clock.now());
   const visible = (ts: string) => compareSlackTs(ts, nowTs()) <= 0;
@@ -407,7 +421,7 @@ export function createFixtureWorld(scenario: FixtureScenario, options: { readonl
       return state.resetAt;
     },
     reset(resetAt: string) {
-      state = build(scenario, resetAt);
+      state = build(scenario, resetAt, permalink);
     },
   };
 }

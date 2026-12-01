@@ -23,7 +23,7 @@ import { JUDGE_AGREEMENTS, LLM_TASKS, VARIANTS, type LlmTask, type Variant } fro
 import { issuesFixtureSchema, prFixtureSchema, repoFixtureSchema, type PrFixture } from '#shared/fixtures/github.ts';
 import { llmFixtureSchema, variantFixtureSchema, type LlmFixture, type VariantFixture } from '#shared/fixtures/llm.ts';
 import { slackChannelsFixtureSchema, slackThreadFixtureSchema, type SlackThreadFixture } from '#shared/fixtures/slack.ts';
-import type { FixtureMessageRef } from '#shared/fixtures/time.ts';
+import { fixtureTs, type FixtureMessageRef } from '#shared/fixtures/time.ts';
 import { componentIdSchema, sha256HexSchema } from '#shared/ids.ts';
 import {
   explainImpactInputSchema,
@@ -34,6 +34,9 @@ import {
   LLM_TASK_SCHEMAS,
 } from '#shared/llm/schemas.ts';
 import { requestKey } from '../server/llm/requestKey.ts';
+import { messageDigest as wp1MessageDigest } from '../server/sources/digests.ts';
+import { threadFingerprint as wp1ThreadFingerprint } from '../server/sources/fingerprints.ts';
+import type { SlackMessage } from '../server/sources/ports.ts';
 
 export const REPO_ROOT = join(import.meta.dirname, '..');
 export const FIXTURES_DIR = join(REPO_ROOT, 'fixtures');
@@ -110,28 +113,31 @@ export function permalinkTokens(text: string): Array<{ channelId: string; ref: F
   }));
 }
 
-/**
- * Per-message digest (OV5-4): SHA-256 over the author and the text, the parts a quoted excerpt shows.
- * No timestamp goes in, so it is the same in both modes and after every reset (WP0 note §3.2 item 5).
- * PROVISIONAL until WP1's digest function exists; consistency.test.ts has the [awaits WP1] check.
- */
-export function messageDigest(message: { readonly user: string; readonly text: string }): string {
-  return sha256(canonicalJson({ format: 'caac-message-digest/1', user: message.user, text: message.text }));
-}
-
-/**
- * Thread fingerprint (design §4 `source_observation`): the normalized thread in order, incl. edits (the
- * text) and reactions, with no timestamps. PROVISIONAL until WP1's fingerprint function exists.
- */
-export function threadFingerprint(thread: Pick<SlackThreadFixture, 'messages'>): string {
-  const messages = thread.messages.map((m) => ({
+/** A fixture message as WP1's functions read it: the ts derives from a fixed reset time, so only relative times matter. */
+const RESET_FOR_DIGESTS = '2026-01-01T00:00:00.000Z';
+type FixtureMessage = SlackThreadFixture['messages'][number];
+function asSlackMessage(m: FixtureMessage): SlackMessage {
+  return {
+    ts: fixtureTs(RESET_FOR_DIGESTS, m.id),
     user: m.user,
     text: m.text,
-    reactions: m.reactions
-      .map((r) => ({ name: r.name, users: [...r.users].sort() }))
-      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
-  }));
-  return sha256(canonicalJson({ format: 'caac-thread-fingerprint/1', messages }));
+    editedTs: m.editedAtOffsetMinutes === null ? null : fixtureTs(RESET_FOR_DIGESTS, { offsetMinutes: m.editedAtOffsetMinutes, seq: 0 }),
+    threadTs: null,
+    replyCount: 0,
+    latestReply: null,
+    reactions: m.reactions,
+    subtype: null,
+  };
+}
+
+/** Per-message digest (OV5-4): WP1's function (author, text and reactions; no timestamp), so it matches a real read. */
+export function messageDigest(message: Pick<FixtureMessage, 'user' | 'text' | 'reactions'>): string {
+  return wp1MessageDigest(asSlackMessage({ id: { offsetMinutes: 0, seq: 0 }, editedAtOffsetMinutes: null, ...message }));
+}
+
+/** Thread fingerprint (design §4 `source_observation`): WP1's function over the thread's messages. */
+export function threadFingerprint(thread: Pick<SlackThreadFixture, 'messages'>): string {
+  return wp1ThreadFingerprint(thread.messages.map(asSlackMessage));
 }
 
 // ── Trees ────────────────────────────────────────────────────────────────────────────────────────

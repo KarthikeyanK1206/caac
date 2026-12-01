@@ -10,6 +10,7 @@ import { createFixtureGate, type FixtureGate, type FixtureLatency } from './gate
 import { createFixtureGitHubPort } from './github.ts';
 import { parseFixtureScenario, type FixtureScenario } from './scenario.ts';
 import { createFixtureSlackPort } from './slack.ts';
+import { createUrlBuilders } from '../urls.ts';
 import { createFixtureWorld } from './world.ts';
 
 export interface FixtureSourcesOptions {
@@ -44,7 +45,8 @@ export function createFixtureSources(options: FixtureSourcesOptions): FixtureSou
     throw new Error(`fixture repo default branch ${repo.defaultBranch} differs from config/sources.json (${options.sources.github.defaultBranch})`);
   }
   const whitelist = createWhitelist(options.sources);
-  const world = createFixtureWorld(scenario, { clock: options.clock, resetAt: options.resetAt });
+  const urls = createUrlBuilders({ slackWorkspaceDomain: options.sources.slack.workspaceDomain, githubOwner: repo.owner, githubRepo: repo.name });
+  const world = createFixtureWorld(scenario, { clock: options.clock, resetAt: options.resetAt, permalink: (channelId, ts) => urls.slackPermalink(channelId, ts) });
   const gate = createFixtureGate(options.latencyMs ? { latencyMs: options.latencyMs } : {});
   const github = guardGitHubPort({ owner: repo.owner, repo: repo.name }, whitelist, () => createFixtureGitHubPort(world, gate));
   const slack = guardSlackPort(

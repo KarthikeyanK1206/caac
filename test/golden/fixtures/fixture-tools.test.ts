@@ -108,11 +108,11 @@ describe('per-message digests and thread fingerprints (provisional until WP1; no
   };
 
   it('a message digest is SHA-256 hex, stable, and changes with the text or the author', () => {
-    const d = messageDigest({ user: 'UFX0PRIYA1', text: 'root' });
+    const d = messageDigest({ user: 'UFX0PRIYA1', text: 'root', reactions: [] });
     expect(d).toMatch(/^[0-9a-f]{64}$/);
-    expect(messageDigest({ user: 'UFX0PRIYA1', text: 'root' })).toBe(d);
-    expect(messageDigest({ user: 'UFX0PRIYA1', text: 'root (edited)' })).not.toBe(d);
-    expect(messageDigest({ user: 'UFX0SAM001', text: 'root' })).not.toBe(d);
+    expect(messageDigest({ user: 'UFX0PRIYA1', text: 'root', reactions: [] })).toBe(d);
+    expect(messageDigest({ user: 'UFX0PRIYA1', text: 'root (edited)', reactions: [] })).not.toBe(d);
+    expect(messageDigest({ user: 'UFX0SAM001', text: 'root', reactions: [] })).not.toBe(d);
   });
 
   it('identical content gives an identical fingerprint, even with the timeline shifted', () => {

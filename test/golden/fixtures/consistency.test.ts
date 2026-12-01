@@ -6,6 +6,10 @@ import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { load as loadYaml } from 'js-yaml';
 import { limitsConfigSchema, rulesConfigSchema } from '#shared/config.ts';
+import { fixtureTs } from '#shared/fixtures/time.ts';
+import { messageDigests as wp1MessageDigests } from '../../../server/sources/digests.ts';
+import { threadFingerprint as wp1ThreadFingerprint } from '../../../server/sources/fingerprints.ts';
+import { expandPermalinks } from '../../../server/sources/fixture/world.ts';
 import {
   applyGithubPatch,
   draftRefsIn,
@@ -404,8 +408,39 @@ describe('LLM output drafts (fixtures/llm-drafts; plan §13.1 "LLM outputs")', (
 });
 
 describe('alignment with the other lanes', () => {
-  it.todo('[awaits WP1] the baseline\'s message digests and T1 fingerprint equal WP1\'s digest and fingerprint functions (fixture-tools\' versions are provisional)');
-  it.todo('[awaits WP1] the fixture GitHub adapter replaces each {{slack-permalink:…}} token with E-1\'s permalink for the rebased message ts');
+  it('the baseline digests and fingerprints are WP1\'s functions over the rebased thread', () => {
+    const reset = '2026-12-01T00:00:00.000Z';
+    for (const o of s.baseline.observations) {
+      if (o.kind !== 'slack_thread') continue;
+      const t = threadByKey(s, o.key);
+      const read = t.messages.map((m) => ({
+        ts: fixtureTs(reset, m.id),
+        user: m.user,
+        text: m.text,
+        editedTs: m.editedAtOffsetMinutes === null ? null : fixtureTs(reset, { offsetMinutes: m.editedAtOffsetMinutes, seq: 0 }),
+        threadTs: null,
+        replyCount: 0,
+        latestReply: null,
+        reactions: m.reactions,
+        subtype: null,
+      }));
+      expect(o.fingerprint).toBe(wp1ThreadFingerprint(read));
+      expect(Object.fromEntries(o.messageDigests.map((d) => [fixtureTs(reset, d.message), d.digest]))).toEqual(wp1MessageDigests(read));
+    }
+  });
+
+  it('every {{slack-permalink:…}} token in a PR body resolves to a message of the scenario, at any reset time', () => {
+    for (const reset of ['2026-12-01T00:00:00.000Z', '2027-03-15T09:30:00.000Z']) {
+      const known = new Set(s.threads.flatMap((t) => t.messages.map((m) => `${t.channelId}/${fixtureTs(reset, m.id)}`)));
+      for (const pr of s.prs) {
+        const expanded = expandPermalinks(pr.body, reset, (channelId, ts) => `${channelId}/${ts}`);
+        expect(expanded).not.toContain('{{');
+        for (const m of pr.body.matchAll(/\{\{slack-permalink:([A-Z0-9]+):(-?\d+):(\d+)\}\}/g)) {
+          expect(known.has(`${m[1]}/${fixtureTs(reset, { offsetMinutes: Number(m[2]), seq: Number(m[3]) })}`)).toBe(true);
+        }
+      }
+    }
+  });
 });
 
 describe('5b scenario amendment (UD-30, docs/plans/wp7-5b-amendment-draft.md)', () => {

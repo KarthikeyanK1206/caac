@@ -62,21 +62,21 @@
         "seq": 0
       },
       "key": "T1",
-      "fingerprint": "c8d5e52bcc81550f715363f92377154bba2d3ca4ed1081f0466dfa0e4d2972f4",
+      "fingerprint": "f618169adcf60f3dfd0dab641ff826428afb86786c661c1a447a008c337c23e2",
       "messageDigests": [
         {
           "message": {
             "offsetMinutes": -8640,
             "seq": 0
           },
-          "digest": "90cc24a26f87520a45bb144c7bbf64e3723238ce1cc39adc1ae169bd7936aa19"
+          "digest": "43093d88d1ba5c6005f893eeb80b97b848b4f8054c9c206b816e7d360c67bd3d"
         },
         {
           "message": {
             "offsetMinutes": -8595,
             "seq": 0
           },
-          "digest": "ff9f4d74c12340d3d555406990b3e7e4ffe84be0ae8578692ad6ec4f2b122bda"
+          "digest": "6a5e880f13d882e23644bab6c02c28f8f439be9784adc2e6bfe119e05ec0fbc6"
         }
       ],
       "observedAtOffsetMinutes": -8500
@@ -102,7 +102,7 @@
                 "seq": 0
               },
               "role": "proposal",
-              "digest": "90cc24a26f87520a45bb144c7bbf64e3723238ce1cc39adc1ae169bd7936aa19"
+              "digest": "43093d88d1ba5c6005f893eeb80b97b848b4f8054c9c206b816e7d360c67bd3d"
             },
             {
               "message": {
@@ -110,7 +110,7 @@
                 "seq": 0
               },
               "role": "agreement",
-              "digest": "ff9f4d74c12340d3d555406990b3e7e4ffe84be0ae8578692ad6ec4f2b122bda"
+              "digest": "6a5e880f13d882e23644bab6c02c28f8f439be9784adc2e6bfe119e05ec0fbc6"
             }
           ],
           "observationKey": "T1",
