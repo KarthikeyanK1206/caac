@@ -8,6 +8,11 @@ export function t<K extends VocabularyKey>(key: K, ...params: [PlaceholderOf<K>]
   return formatLabel(label(key, ...params));
 }
 
+/** Text of a vocabulary entry chosen at run time (entries without placeholders). */
+export function tk(key: VocabularyKey): string {
+  return formatLabel({ key, params: {} });
+}
+
 export function text(ref: LabelRef): string {
   return formatLabel(ref);
 }

@@ -2,8 +2,13 @@
 // D9 item 2's focus ring. jsdom has no layout, so colour contrast is checked here on the token table;
 // the in-browser axe contrast check runs in E2E (awaits WP5 5.G).
 import { describe, expect, it } from 'vitest';
-import appCss from './app.css?raw';
-import tokensCss from './tokens.css?raw';
+
+// Vitest replaces CSS imports (even ?raw) with empty strings, so the test reads the files from disk.
+const fsModule = 'node:fs';
+const { readFileSync } = (await import(/* @vite-ignore */ fsModule)) as { readFileSync: (path: string, encoding: 'utf8') => string };
+const here = (import.meta as ImportMeta & { dirname: string }).dirname;
+const tokensCss = readFileSync(`${here}/tokens.css`, 'utf8');
+const appCss = readFileSync(`${here}/app.css`, 'utf8');
 
 function tokens(): Map<string, string> {
   const root = /:root\s*{([^}]*)}/.exec(tokensCss)?.[1] ?? '';
