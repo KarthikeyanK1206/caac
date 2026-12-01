@@ -3,6 +3,7 @@
 import Database from 'better-sqlite3';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { StoreEnv } from './env.ts';
 
 export type Db = Database.Database;
 
@@ -37,13 +38,17 @@ export function migrate(db: Db): string[] {
   return pending.map((m) => m.name);
 }
 
-/** The store handle commands and queries receive from the composition root. */
+/**
+ * The store handle commands and queries receive from the composition root: the database plus the
+ * environment they need (config, baseline loader, reset hooks, display lookups; see env.ts, CCR-1).
+ */
 export interface Store {
   readonly db: Db;
+  readonly env: StoreEnv;
 }
 
-export function openStore(path: string): Store {
+export function openStore(path: string, env: StoreEnv): Store {
   const db = openDatabase(path);
   migrate(db);
-  return { db };
+  return { db, env };
 }
