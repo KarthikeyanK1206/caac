@@ -6,6 +6,7 @@ import { limitsConfigSchema, rulesConfigSchema, type LimitsConfig, type RulesCon
 import type { ReserveSpendInput, ReserveSpendResult, SettleSpendInput, SpendCommands } from '../../../server/commands/spend-api.ts';
 import type { CommandResult } from '../../../server/commands/result.ts';
 import type { ThreadSource } from '../../../server/llm/inputs/extractDecisions.ts';
+import type { JudgeLinkSource } from '../../../server/llm/inputs/judgeLink.ts';
 import type { FixtureFile } from '../../../server/llm/providers/fixture.ts';
 
 const root = join(import.meta.dirname, '../../..');
@@ -59,6 +60,23 @@ export function agreedThread(baseTs = 1_700_100_000): ThreadSource {
     messages: [
       { ts: `${baseTs}.000100`, user: REPLIER, text: 'Decision: rename `fullName` to `displayLabel` in GET /accounts/{id}.', reactions: [] },
       { ts: `${baseTs + 30}.000200`, user: PROPOSER, text: 'Agreed, ship both together.', reactions: [] },
+    ],
+  };
+}
+
+/** A decision and a PR that doesn't implement it, shaped like the 5b pair. */
+export function wrongPairSource(): JudgeLinkSource {
+  return {
+    pr: { number: 7, title: 'Format order timestamps in the export', changedElements: [] },
+    decisions: [
+      {
+        decisionId: 'DEC-4',
+        summary: 'List endpoints return createdAt as an ISO 8601 UTC string.',
+        messages: [
+          { ts: '1700200000.000100', text: 'Decision: every list endpoint returns `createdAt` as an ISO 8601 UTC string.' },
+          { ts: '1700200060.000200', text: '+1, agreed.' },
+        ],
+      },
     ],
   };
 }

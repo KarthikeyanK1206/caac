@@ -79,20 +79,20 @@ describe('extract_decisions input', () => {
 describe('pseudonyms helpers', () => {
   it('assigns authors first, then mentioned users and reactors, in order of appearance', () => {
     const p = assignThreadPseudonyms([
-      { user: 'UA', text: 'hi <@UC>', reactions: [{ users: ['UD'] }] },
-      { user: 'UB', text: 'ok', reactions: [] },
+      { user: 'UAA01', text: 'hi <@UCC01>', reactions: [{ users: ['UDD01'] }] },
+      { user: 'UBB01', text: 'ok', reactions: [] },
     ]);
     expect([...p.mapping]).toEqual([
-      ['M1', 'UA'],
-      ['M2', 'UB'],
-      ['M3', 'UC'],
-      ['M4', 'UD'],
+      ['M1', 'UAA01'],
+      ['M2', 'UBB01'],
+      ['M3', 'UCC01'],
+      ['M4', 'UDD01'],
     ]);
-    expect(p.pseudonymOf('UB')).toBe('M2');
+    expect(p.pseudonymOf('UBB01')).toBe('M2');
   });
 
   it('replaces <@U…> and <@U…|label> mentions with pseudonyms', () => {
-    expect(replaceMentions('cc <@UA> and <@UB|bea>', (id) => (id === 'UA' ? 'M1' : 'M2'))).toBe('cc <@M1> and <@M2>');
+    expect(replaceMentions('cc <@UAA01> and <@UBB01|bea>', (id) => (id === 'UAA01' ? 'M1' : 'M2'))).toBe('cc <@M1> and <@M2>');
   });
 });
 

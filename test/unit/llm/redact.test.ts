@@ -92,8 +92,8 @@ describe('redactText keeps identifiers and ordinary code (E-7: "api_key field na
 
 describe('redactText masks Slack user mentions (real user IDs never reach a request)', () => {
   it('replaces <@U…> and <@U…|name> with a neutral mention', () => {
-    const out = redactText('ping <@UTEST00002> and <@WTEST00009|someone>');
-    expect(out).not.toMatch(/UTEST00002|WTEST00009|someone>/);
+    const out = redactText('ping <@UTEST00002> and <@WTEST00009|bea>');
+    expect(out).not.toMatch(/UTEST00002|WTEST00009|bea/);
     expect(out).toContain('<@');
   });
 

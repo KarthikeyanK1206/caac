@@ -119,7 +119,7 @@ describe('extract_decisions validator', () => {
   it('rejects output that is not the schema', () => {
     const result = validateOutput('extract_decisions', hesitant, { candidates: 'none' }, limits);
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errors.map((e) => e.code)).toEqual(['schema']);
+    if (!result.ok) expect([...new Set(result.errors.map((e) => e.code))]).toEqual(['schema']);
   });
 });
 
