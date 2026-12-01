@@ -4,10 +4,11 @@
 // A pinned-revision read (a citation's component commit, an assessment's PR head) reports its outcome
 // only and has no fingerprint, so it can never install one (W2, OV5-5).
 import type { PrState } from '#shared/enums.ts';
+import { messageDigests } from './digests.ts';
+import { extractReferencedThreads, readWholeThread, type ReferencedThread } from './discovery.ts';
+import { classifySourceError } from './errors.ts';
+import { componentFiles, componentFingerprint, prFingerprint, threadFingerprint, type ComponentFile } from './fingerprints.ts';
 import type { FileAtRef, GitHubPort, PullDetail, PullFile, SlackMessage, SlackPort } from './ports.ts';
-import type { ReferencedThread } from './discovery.ts';
-import type { ComponentFile } from './fingerprints.ts';
-import { notImplemented } from './stub.ts';
 
 export type ThreadObservation =
   | {
@@ -19,13 +20,27 @@ export type ThreadObservation =
   | { readonly kind: 'deleted'; readonly code: string }
   | { readonly kind: 'failed'; readonly code: string };
 
+/** Maps a source error to deleted/failed; anything else (a guard refusal, a bug) is rethrown. */
+function failure(error: unknown, allowDeleted: true): { kind: 'deleted' | 'failed'; code: string };
+function failure(error: unknown, allowDeleted: false): { kind: 'failed'; code: string };
+function failure(error: unknown, allowDeleted: boolean): { kind: 'deleted' | 'failed'; code: string } {
+  const classified = classifySourceError(error);
+  if (classified === null) throw error;
+  return { kind: allowDeleted && classified.outcome === 'deleted' ? 'deleted' : 'failed', code: classified.code };
+}
+
 export async function observeThread(
-  _slack: SlackPort,
-  _channelId: string,
-  _rootTs: string,
-  _options: { readonly maxPages: number },
+  slack: SlackPort,
+  channelId: string,
+  rootTs: string,
+  options: { readonly maxPages: number },
 ): Promise<ThreadObservation> {
-  return notImplemented('observeThread');
+  try {
+    const messages = await readWholeThread(slack, channelId, rootTs, options.maxPages);
+    return { kind: 'observed', fingerprint: threadFingerprint(messages), messageDigests: messageDigests(messages), messages };
+  } catch (error) {
+    return failure(error, true);
+  }
 }
 
 export type PullObservation =
@@ -41,8 +56,22 @@ export type PullObservation =
     }
   | { readonly kind: 'failed'; readonly code: string };
 
-export async function observePull(_github: GitHubPort, _number: number, _options: { readonly workspaceDomain: string }): Promise<PullObservation> {
-  return notImplemented('observePull');
+export async function observePull(github: GitHubPort, number: number, options: { readonly workspaceDomain: string }): Promise<PullObservation> {
+  try {
+    const pull = await github.getPull(number);
+    const files = await github.listPullFiles(number);
+    return {
+      kind: 'observed',
+      fingerprint: prFingerprint(pull, files),
+      prState: pull.state,
+      baseRef: pull.baseRef,
+      referencedThreads: extractReferencedThreads([pull.title, pull.body], options.workspaceDomain),
+      pull,
+      files,
+    };
+  } catch (error) {
+    return failure(error, false);
+  }
 }
 
 export type ComponentObservation =
@@ -58,14 +87,31 @@ export type ComponentObservation =
   | { readonly kind: 'failed'; readonly code: string };
 
 /** The component's mapped paths at default-branch head. */
-export async function observeComponent(_github: GitHubPort, _paths: readonly string[]): Promise<ComponentObservation> {
-  return notImplemented('observeComponent');
+export async function observeComponent(github: GitHubPort, paths: readonly string[]): Promise<ComponentObservation> {
+  try {
+    const head = await github.getDefaultBranchHead();
+    const files = componentFiles(paths, await github.getTree(head.sha));
+    return {
+      kind: 'observed',
+      fingerprint: componentFingerprint(files),
+      branch: head.branch,
+      headSha: head.sha,
+      files,
+      missingPaths: files.filter((f) => f.blobSha === null).map((f) => f.path),
+    };
+  } catch (error) {
+    return failure(error, false);
+  }
 }
 
 export type PinnedRead =
   | { readonly kind: 'pinned_read'; readonly ok: true; readonly file: FileAtRef | null }
   | { readonly kind: 'pinned_read'; readonly ok: false; readonly code: string };
 
-export async function readPinnedFile(_github: GitHubPort, _path: string, _sha: string): Promise<PinnedRead> {
-  return notImplemented('readPinnedFile');
+export async function readPinnedFile(github: GitHubPort, path: string, sha: string): Promise<PinnedRead> {
+  try {
+    return { kind: 'pinned_read', ok: true, file: await github.getFileAtRef(path, sha) };
+  } catch (error) {
+    return { kind: 'pinned_read', ok: false, code: failure(error, false).code };
+  }
 }

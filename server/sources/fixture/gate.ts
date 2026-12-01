@@ -8,8 +8,7 @@
 //   5. the result is returned, or the fault's (or the read's own) error thrown.
 // llm/ can't import sources/ (design §3), so the composition root hands `run` to the LLM fixture
 // provider as a plain function.
-import type { BarrierControl, CallCounters, FaultControl, FaultError, PortName } from './control.ts';
-import { notImplemented } from '../stub.ts';
+import type { Barrier, BarrierControl, CallCounters, FaultControl, FaultError, FaultMatch, PortName } from './control.ts';
 
 /** What a call is about, for fault and barrier matching. */
 export interface FixtureCall {
@@ -34,6 +33,116 @@ export interface FixtureLatency {
   readonly llm: number;
 }
 
-export function createFixtureGate(_options?: { readonly latencyMs?: FixtureLatency }): FixtureGate {
-  return notImplemented('createFixtureGate');
+/** Every field the match names must equal the call's. */
+function matches(match: FaultMatch, call: FixtureCall): boolean {
+  return (
+    match.port === call.port &&
+    (match.method === undefined || match.method === call.method) &&
+    (match.channelId === undefined || match.channelId === call.channelId) &&
+    (match.rootTs === undefined || match.rootTs === call.rootTs) &&
+    (match.prNumber === undefined || match.prNumber === call.prNumber)
+  );
+}
+
+interface Fault {
+  readonly match: FaultMatch;
+  readonly error: FaultError;
+  remaining: number | null;
+}
+
+interface PendingBarrier {
+  readonly match: FaultMatch;
+  released: boolean;
+  readonly release: Promise<void>;
+  reach(): void;
+}
+
+export function createFixtureGate(options?: { readonly latencyMs?: FixtureLatency }): FixtureGate {
+  let faults: Fault[] = [];
+  let barriers: PendingBarrier[] = [];
+  const counts = new Map<string, number>();
+
+  const faultControl: FaultControl = {
+    inject(match, error, times) {
+      if (error.port !== match.port) throw new Error(`fault for port ${match.port} carries a ${error.port} error`);
+      if (times !== null && (!Number.isInteger(times) || times < 1)) throw new RangeError(`fault times must be a positive integer or null, got ${times}`);
+      const fault: Fault = { match, error, remaining: times };
+      faults.push(fault);
+      return {
+        clear() {
+          faults = faults.filter((f) => f !== fault);
+        },
+      };
+    },
+    clearAll() {
+      faults = [];
+    },
+  };
+
+  const barrierControl: BarrierControl = {
+    pause(match): Barrier {
+      let reach!: () => void;
+      let release!: () => void;
+      const reached = new Promise<void>((resolve) => (reach = resolve));
+      const released = new Promise<void>((resolve) => (release = resolve));
+      const pending: PendingBarrier = { match, released: false, release: released, reach };
+      barriers.push(pending);
+      return {
+        reached,
+        release() {
+          pending.released = true;
+          barriers = barriers.filter((b) => b !== pending);
+          release();
+        },
+      };
+    },
+  };
+
+  const counters: CallCounters = {
+    count(port, method) {
+      if (method !== undefined) return counts.get(`${port}:${method}`) ?? 0;
+      let total = 0;
+      for (const [key, n] of counts) if (key.startsWith(`${port}:`)) total += n;
+      return total;
+    },
+    reset() {
+      counts.clear();
+    },
+  };
+
+  return {
+    faults: faultControl,
+    barriers: barrierControl,
+    counters,
+    async run<T>(call: FixtureCall, compute: () => T, toError: (fault: FaultError) => Error): Promise<T> {
+      const key = `${call.port}:${call.method}`;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+
+      let outcome: { ok: true; value: T } | { ok: false; error: unknown };
+      const fault = faults.find((f) => matches(f.match, call));
+      if (fault) {
+        if (fault.remaining !== null) {
+          fault.remaining -= 1;
+          if (fault.remaining <= 0) faults = faults.filter((f) => f !== fault);
+        }
+        outcome = { ok: false, error: toError(fault.error) };
+      } else {
+        try {
+          outcome = { ok: true, value: compute() };
+        } catch (error) {
+          outcome = { ok: false, error };
+        }
+      }
+
+      for (const barrier of barriers.filter((b) => !b.released && matches(b.match, call))) {
+        barrier.reach();
+        await barrier.release;
+      }
+      const latency = options?.latencyMs?.[call.port] ?? 0;
+      if (latency > 0) await new Promise<void>((resolve) => setTimeout(resolve, latency));
+
+      if (!outcome.ok) throw outcome.error;
+      return outcome.value;
+    },
+  };
 }
