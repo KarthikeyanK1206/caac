@@ -7,7 +7,7 @@
 // code from comments and strings; when it is unsure it errs towards "uncertain", never towards a citation.
 import type { Citation } from '#shared/dto/cards.ts';
 import type { EvidenceRef } from '#shared/evidence.ts';
-import { sha256Hex } from './text.ts';
+import { escapeRegExp, sha256Hex } from './text.ts';
 
 export interface ComponentFile {
   readonly path: string;
@@ -56,13 +56,23 @@ interface Region {
 
 const REGEX_KEYWORDS = new Set(['return', 'typeof', 'case', 'do', 'else', 'in', 'of', 'new', 'delete', 'void', 'throw', 'instanceof', 'yield', 'await']);
 
-function lex(src: string): { tokens: Tok[]; regions: Region[] } {
+function lex(src: string, jsx: boolean): { tokens: Tok[]; regions: Region[] } {
   const tokens: Tok[] = [];
   const regions: Region[] = [];
   const templateDepths: number[] = [];
+  /** JSX (.tsx/.jsx only): the brace depth at which each open element's children live. */
+  const elements: number[] = [];
   let depth = 0;
   let i = 0;
   const n = src.length;
+
+  /** JSX text runs until the next tag or expression; quotes in it ("Don't") are just text. */
+  const jsxText = (from: number): number => {
+    let j = from;
+    while (j < n && src[j] !== '<' && src[j] !== '{') j++;
+    regions.push({ text: src.slice(from, j), start: from, token: null });
+    return j;
+  };
 
   /** Scan template text from `from` until "`" (end) or "${" (an expression); returns the next index. */
   const template = (from: number): number => {
@@ -145,9 +155,54 @@ function lex(src: string): { tokens: Tok[]; regions: Region[] } {
       if (c === '}') depth--;
       tokens.push({ kind: 'punct', value: c, start: i });
       i++;
+      if (!jsx) continue;
+      if (c === '}' && elements.length > 0 && elements[elements.length - 1] === depth) {
+        i = jsxText(i);
+      } else if (c === '>' && src[i] !== '=') {
+        const tag = jsxTagEnding(tokens);
+        if (tag === 'open') elements.push(depth);
+        if (tag === 'close') elements.pop();
+        if (tag !== null && elements.length > 0 && elements[elements.length - 1] === depth) i = jsxText(i);
+      }
     }
   }
   return { tokens, regions };
+}
+
+/**
+ * Whether the `>` just pushed ends a JSX tag, and which kind. Walks back to the tag's `<` over
+ * attributes (balanced braces skipped); a comparison, a generic or an arrow is not a tag.
+ */
+function jsxTagEnding(tokens: readonly Tok[]): 'open' | 'close' | 'self' | null {
+  const end = tokens.length - 1;
+  const gt = tokens[end]!;
+  const before = tokens[end - 1];
+  if (before !== undefined && before.kind === 'punct' && before.value === '=' && before.start === gt.start - 1) return null; // =>
+  let braces = 0;
+  for (let k = end - 1; k >= 0 && k >= end - 400; k--) {
+    const t = tokens[k]!;
+    if (t.kind !== 'punct') continue;
+    if (t.value === '}') braces++;
+    else if (t.value === '{') {
+      if (braces === 0) return null;
+      braces--;
+    }
+    if (braces > 0) continue;
+    if (t.value === ';' || t.value === '(' || t.value === ')' || t.value === ',') return null;
+    if (t.value !== '<') continue;
+    const prev = tokens[k - 1];
+    const next = tokens[k + 1];
+    const prevIsValue =
+      prev !== undefined &&
+      ((prev.kind === 'ident' && !REGEX_KEYWORDS.has(prev.value)) || prev.kind === 'string' || prev.kind === 'other' || (prev.kind === 'punct' && (prev.value === ')' || prev.value === ']')));
+    if (prevIsValue) return null;
+    if (next === undefined) return null;
+    if (next.kind === 'punct' && next.value === '/') return 'close';
+    if (next === gt) return 'open'; // fragment <>
+    if (next.kind !== 'ident') return null;
+    return before !== undefined && before.kind === 'punct' && before.value === '/' && before.start === gt.start - 1 ? 'self' : 'open';
+  }
+  return null;
 }
 
 function regexAllowed(tokens: readonly Tok[], src: string, i: number): boolean {
@@ -289,7 +344,7 @@ export function findCitations(input: CitationInput): CitationResult {
     };
     const lines = file.content.split('\n');
     const ref = (start: number, end: number): EvidenceRef => ({ kind: 'file_lines', path: file.path, sha: input.componentSha, start, end });
-    const { tokens, regions } = lex(file.content);
+    const { tokens, regions } = lex(file.content, /\.(tsx|jsx)$/i.test(file.path));
     const consumedTokens = new Set<number>();
     const consumedStrings = new Set<number>();
 
@@ -342,8 +397,12 @@ export function findCitations(input: CitationInput): CitationResult {
       const t = tokens[i]!;
       if (t.kind !== 'ident' || !['const', 'let', 'var'].includes(t.value) || !isPunct(tokens[i + 1], '{')) continue;
       const pattern = parsePattern(tokens, i + 1);
-      if (pattern === null || !isPunct(tokens[pattern.end], '=') || tokens[pattern.end + 1]?.kind !== 'ident') continue;
-      const source = chainAt(tokens, pattern.end + 1, consumedStrings);
+      if (pattern === null || !isPunct(tokens[pattern.end], '=')) continue;
+      // Skip a leading `await` and parentheses: `= await profile`, `= (profile)`.
+      let at = pattern.end + 1;
+      while (isPunct(tokens[at], '(') || (tokens[at]?.kind === 'ident' && tokens[at]!.value === 'await')) at++;
+      if (tokens[at]?.kind !== 'ident') continue;
+      const source = chainAt(tokens, at, consumedStrings);
       for (const entry of pattern.entries) matchPath(source.root, source.rootToken, [...source.segments, ...entry.path]);
       for (const entry of pattern.entries) for (const s of entry.path) consumedTokens.add(s.token);
     }
@@ -369,7 +428,7 @@ export function findCitations(input: CitationInput): CitationResult {
       if (region.token !== null && consumedStrings.has(region.token)) continue;
       for (const { field, segments } of fields) {
         const leaf = segments[segments.length - 1]!;
-        const re = new RegExp(`(?<![A-Za-z0-9_$])${leaf.replace(/[$]/g, '\\$')}(?![A-Za-z0-9_$])`, 'g');
+        const re = new RegExp(`(?<![A-Za-z0-9_$])${escapeRegExp(leaf)}(?![A-Za-z0-9_$])`, 'g');
         for (const m of region.text.matchAll(re)) uncertain(field, null, lineOf(region.start + m.index));
       }
     }

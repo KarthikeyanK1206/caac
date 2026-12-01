@@ -10,7 +10,7 @@
 import { RELEVANCE_SIGNALS, type RelevanceLabel, type RelevanceSignal } from '#shared/enums.ts';
 import { label, type LabelRef } from '#shared/vocabulary.ts';
 import type { OperationRef } from './contractDiff.ts';
-import { containsIdentifier, normalizePathTemplate, patchChangedLines, pathMentions } from './text.ts';
+import { containsIdentifier, containsRepoPath, normalizePathTemplate, patchChangedLines, pathMentions } from './text.ts';
 
 export interface RelevanceInput {
   readonly pr: { readonly title: string; readonly body: string; readonly files: ReadonlyArray<{ readonly path: string; readonly patch: string | null }> };
@@ -52,8 +52,9 @@ export function relevance(input: RelevanceInput): RelevanceResult {
     component_ref:
       containsIdentifier(meta, component.name, true) ||
       containsIdentifier(diff, component.name, true) ||
-      pr.files.some((f) => component.paths.includes(f.path)) ||
-      component.paths.some((p) => meta.includes(p) || diff.includes(p)),
+      // A mapped path is a file or a directory: a PR file matches it exactly or lies under it.
+      pr.files.some((f) => component.paths.some((p) => f.path === p || f.path.startsWith(`${p.replace(/\/+$/, '')}/`))) ||
+      component.paths.some((p) => containsRepoPath(meta, p) || containsRepoPath(diff, p)),
     field_overlap: input.changedIdentifiers.some((id) => component.sources.some((s) => containsIdentifier(s.content, id))),
   };
   const signals = RELEVANCE_SIGNALS.filter((s) => present[s]);

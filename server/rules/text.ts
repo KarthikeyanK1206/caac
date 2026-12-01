@@ -33,7 +33,9 @@ export function decodeSlackEntities(text: string): string {
 /** Every path-like token in free text (PR titles and bodies, diffs, Slack messages), normalized. */
 export function pathMentions(text: string): Set<string> {
   const found = new Set<string>();
-  for (const match of decodeSlackEntities(text).matchAll(/(?<![\w$/.~%-])\/[A-Za-z0-9_\-.~%{}:<>$/]*/g)) {
+  // A full URL keeps only its path: https://host:3000/users/{id} → /users/{id}.
+  const withoutHosts = decodeSlackEntities(text).replace(/\bhttps?:\/\/[^/\s]+(?=\/)/gi, ' ');
+  for (const match of withoutHosts.matchAll(/(?<![\w$/.~%-])\/[A-Za-z0-9_\-.~%{}:<>$/]*/g)) {
     const token = match[0].replace(/[.,:;]+$/, '');
     if (token.startsWith('//') || token.length < 2) continue;
     found.add(normalizePathTemplate(token));
@@ -41,7 +43,19 @@ export function pathMentions(text: string): Set<string> {
   return found;
 }
 
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Escapes every RegExp metacharacter. */
+export const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const escape = escapeRegExp;
+
+/**
+ * A repository path mentioned in free text, bounded so that a longer path doesn't count: the path itself
+ * or a file under it, not preceded or followed by more path characters.
+ */
+export function containsRepoPath(text: string, path: string): boolean {
+  const p = path.replace(/\/+$/, '');
+  if (p === '') return false;
+  return new RegExp(`(?<![A-Za-z0-9_.\\-/])${escape(p)}(?:/[A-Za-z0-9_.\\-/]*)?(?![A-Za-z0-9_\\-/]|\\.[A-Za-z0-9])`).test(text);
+}
 
 /** Exact search for an identifier: not part of a longer identifier on either side. */
 export function containsIdentifier(text: string, identifier: string, caseInsensitive = false): boolean {
