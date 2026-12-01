@@ -88,6 +88,7 @@ export function CatchUp() {
     setDisplay(null);
     setPollId(null);
     setDisplayedRun(null);
+    setRunSince(undefined);
     setExpanded(new Set(focusCard ? [focusCard] : []));
     order.current = [];
     if (!taskId) return;
@@ -95,6 +96,7 @@ export function CatchUp() {
     api.call('latestCatchup', { query: { taskId } }).then(
       (view) => {
         if (!live) return;
+        setRunSince(view.window?.kind === 'custom' ? view.window.since : undefined);
         if (view.runId && view.status === 'running') {
           setDisplayedRun(view.runId);
           setPollId(view.runId);
@@ -128,6 +130,7 @@ export function CatchUp() {
         }
       }
       previous.current = snap;
+      setRunSince(snap.window.kind === 'custom' ? snap.window.since : undefined);
       setDisplay({ status: snap.status, cards: snap.cards, notices: snap.notices, window: snap.window, coverage: snap.coverage, updatedAt: snap.finishedAt, stages: snap.stages });
     },
     [announce],
@@ -221,7 +224,7 @@ export function CatchUp() {
         ? display.notices.map((notice, i) =>
             notice.kind === 'partial' ? (
               <Notice key={i} kind="partial" lines={notice.lines}>
-                <Button onClick={() => start()}>{t('action.refresh')}</Button>
+                <Button onClick={() => start(runSince)}>{t('action.refresh')}</Button>
               </Notice>
             ) : (
               <Notice key={i} kind={notice.kind} lines={[notice.label]} />

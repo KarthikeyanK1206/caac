@@ -98,7 +98,7 @@ export interface HistoryScan {
 }
 
 /** Reads `slices` in order within `budget`; stops at the first failure or when the budget runs out. */
-export async function scanHistory(slack: SlackPort, channelId: string, slices: readonly SliceRequest[], budget: PageBudget): Promise<HistoryScan> {
+export async function scanHistory(slack: SlackPort, channelId: string, slices: readonly SliceRequest[], budget: PageBudget, check = () => {}): Promise<HistoryScan> {
   const messages: SlackMessage[] = [];
   const outcomes: SliceOutcome[] = [];
   let pagesRead = 0;
@@ -114,6 +114,7 @@ export async function scanHistory(slack: SlackPort, channelId: string, slices: r
     let cursor: string | null = null;
     let position: string | null = null;
     for (;;) {
+      check();
       if (!budget.tryTake()) {
         pageCapHit = true;
         outcomes.push(position === null ? { slice, status: 'unread' } : { slice, status: 'partial', position });
@@ -232,12 +233,12 @@ export function extractReferencedThreads(texts: readonly string[], workspaceDoma
 }
 
 /** The root and every reply of a thread, page by page; more than `maxPages` pages is a page cap. */
-export async function readWholeThread(slack: SlackPort, channelId: string, rootTs: string, maxPages: number): Promise<SlackMessage[]> {
+export async function readWholeThread(slack: SlackPort, channelId: string, rootTs: string, maxPages: number, before?: string): Promise<SlackMessage[]> {
   const messages: SlackMessage[] = [];
   let cursor: string | null = null;
   for (let page = 0; ; page += 1) {
     if (page >= maxPages) throw slackError(PAGE_CAP_CODE, `thread ${channelId}:${rootTs} has more than ${maxPages} pages`);
-    const result = await slack.readThread(channelId, rootTs, cursor);
+    const result = await slack.readThread(channelId, rootTs, cursor, before);
     messages.push(...result.messages);
     if (result.nextCursor === null) return messages;
     cursor = result.nextCursor;

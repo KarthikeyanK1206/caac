@@ -33,10 +33,10 @@ export async function observeThread(
   slack: SlackPort,
   channelId: string,
   rootTs: string,
-  options: { readonly maxPages: number },
+  options: { readonly maxPages: number; readonly before?: string },
 ): Promise<ThreadObservation> {
   try {
-    const messages = await readWholeThread(slack, channelId, rootTs, options.maxPages);
+    const messages = await readWholeThread(slack, channelId, rootTs, options.maxPages, options.before);
     return { kind: 'observed', fingerprint: threadFingerprint(messages), messageDigests: messageDigests(messages), messages };
   } catch (error) {
     return failure(error, true);

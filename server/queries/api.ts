@@ -1,6 +1,7 @@
 // Read-only projections (design §3 `queries/`, R2-4, R2-9). Persona- and epoch-scoped (R2-11); queries
 // may use rules/ (SM tables, availability; X-4) and never sources, llm or commands. http reads item DTOs
 // here; the pipeline reads its run inputs here. WP4 implements; WP0 fixes the signatures.
+import { partialNotice } from './runNotices.ts';
 import type { Clock } from '#shared/clock.ts';
 import type { AppMode, EntityType, HttpMethod, PrState, QueueItemType, QueueTab, SubjectKind, Variant } from '#shared/enums.ts';
 import { ENTITY_TYPES } from '#shared/enums.ts';
@@ -285,8 +286,8 @@ export function createQueries(store: Store, clock: Clock): Queries {
       });
       // The reasons finishRun saved with the view (CCR-2), each once, above the "nothing is skipped" line.
       const notices: RunNotice[] =
-        saved.status === 'partial'
-          ? [{ kind: 'partial', reasons: [...saved.partialReasons], nextCatchupFrom: state.windowStart, lines: state.windowStart ? [label('partial.nothing_skipped', { date: state.windowStart.slice(0, 10) })] : [] }]
+        saved.status === 'partial' && saved.partialReasons.length > 0
+          ? [partialNotice(saved.partialReasons, saved.window.kind === 'custom' ? saved.window.since : state.windowStart)]
           : [];
       const k = saved.coverage.knownThreads;
       const labels = [

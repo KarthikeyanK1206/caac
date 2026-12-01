@@ -199,6 +199,22 @@ describe('Catch-up: banners and special cards', () => {
     expect(announcements().join(' ')).toContain(t('partial.github_unreachable'));
   });
 
+  it('Refresh keeps the start of a custom Partial window', async () => {
+    const fake = signedIn();
+    await runTask(fake);
+    const plan = fake.state.plans.get(1)!;
+    plan.status = 'partial';
+    plan.notices = [partialNotice(['slack_history_too_long'])];
+    const since = screen.getByLabelText(t('catchup.custom_range'));
+    await userEvent.type(since, '2026-11-20');
+    await userEvent.click(screen.getByRole('button', { name: t('action.refresh') }));
+    const reason = await screen.findByText(t('partial.slack_history_too_long'), undefined, { timeout: 3000 });
+    await userEvent.click(within(reason.closest('[data-notice="partial"]') as HTMLElement).getByRole('button', { name: t('action.refresh') }));
+    const [, first, resumed] = fake.callsTo('startCatchup') as Array<{ body: { since?: string } }>;
+    expect(first?.body.since).toBeDefined();
+    expect(resumed?.body.since).toBe(first?.body.since);
+  });
+
   it('§14.47: a no-mapping run shows only its card, with Add a mapping and See all updates', async () => {
     await runTask(signedIn(), 2);
     expect(document.querySelector('[data-notice="partial"]')).toBeNull();

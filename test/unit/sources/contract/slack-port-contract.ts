@@ -71,6 +71,14 @@ export function describeSlackPortContract(name: string, make: () => SlackContrac
       expect(viaReply.map((m) => m.ts)).toEqual(whole.map((m) => m.ts));
     });
 
+    it('thread: a bounded run excludes replies at and beyond its upper bound before paging', async () => {
+      const s = await make();
+      const full = await readAll(s.port, (cursor) => s.port.readThread(s.channel.id, s.thread.rootTs, cursor));
+      const upper = full[1]!.ts;
+      const window = await readAll(s.port, (cursor) => s.port.readThread(s.channel.id, s.thread.rootTs, cursor, upper));
+      expect(window.map((m) => m.ts)).toEqual([s.thread.rootTs]);
+    });
+
     it('thread: the root first, then every reply oldest first, consistent with the root counts', async () => {
       const s = await make();
       const messages = await readAll(s.port, (cursor) => s.port.readThread(s.channel.id, s.thread.rootTs, cursor));

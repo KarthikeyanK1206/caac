@@ -64,9 +64,9 @@ export function guardSlackPort(port: SlackPort, whitelist: Whitelist): SlackPort
       refuseChannel(whitelist, channelId);
       return port.readHistory(channelId, window, cursor);
     },
-    async readThread(channelId, rootTs, cursor) {
+    async readThread(channelId, rootTs, cursor, before) {
       refuseChannel(whitelist, channelId);
-      return port.readThread(channelId, rootTs, cursor);
+      return port.readThread(channelId, rootTs, cursor, before);
     },
     async getChannel(channelId) {
       refuseChannel(whitelist, channelId);
@@ -215,10 +215,10 @@ export function guardPortsForRun(
         if (!guard.allowsHistory(channelId, window)) throw outsideWindow(`history ${channelId} [${window.oldest}, ${window.latest})`);
         return slack.readHistory(channelId, window, cursor);
       },
-      async readThread(channelId, rootTs, cursor) {
+      async readThread(channelId, rootTs, cursor, before) {
         refuseChannel(whitelist, channelId);
         if (!guard.allowsThread(channelId, rootTs)) throw outsideWindow(`thread ${channelId}:${rootTs}`);
-        return slack.readThread(channelId, rootTs, cursor);
+        return slack.readThread(channelId, rootTs, cursor, before);
       },
       async getChannel(channelId) {
         refuseChannel(whitelist, channelId);

@@ -134,6 +134,7 @@ export interface SlackPort {
   /** Channel history (roots), oldest → latest bounds, one page. */
   readHistory(channelId: string, window: { readonly oldest: string; readonly latest: string }, cursor: string | null): Promise<SlackPage>;
   /** A whole thread: the root and every reply, with edits and reactions (OV4-2), one page. */
-  readThread(channelId: string, rootTs: string, cursor: string | null): Promise<SlackPage>;
+  /** If supplied, only messages earlier than the fixed Slack timestamp are returned. */
+  readThread(channelId: string, rootTs: string, cursor: string | null, before?: string): Promise<SlackPage>;
   getChannel(channelId: string): Promise<{ readonly id: string; readonly name: string }>;
 }

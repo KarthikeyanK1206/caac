@@ -9,35 +9,19 @@ import { prefilterThread } from '../rules/prefilter.ts';
 import { threadSubject } from '../rules/subjects.ts';
 import { containsIdentifier, pathMentions } from '../rules/text.ts';
 import { threadKey } from '../sources/cache.ts';
-import { createPageBudget, historyStart, scanHistory, selectWindowThreads, type DiscoveredThread } from '../sources/discovery.ts';
 import { isoToSlackTs, slackTsToIso } from '../sources/slackTime.ts';
-import { observeThread } from '../sources/subjects.ts';
+import { observeThread, type ThreadObservation } from '../sources/subjects.ts';
 import { observe, publish, type PipelineDeps } from './context.ts';
+import { hasRepliesAfterWindow, repliesInWindow, type Discovery } from './discovery.ts';
 import type { AnalyzedPull } from './impact.ts';
 import type { ActiveRun } from './runs.ts';
 
-export async function discoverThreads(deps: PipelineDeps, since: string, until: string, check = () => {}) {
-  const channels = deps.sources.slack.channels.filter((channel) => channel.whitelisted);
-  const budget = createPageBudget(deps.limits.slack.pageCapPerRun);
-  const oldest = isoToSlackTs(historyStart(since, deps.limits.window.lookbackDays));
-  const latest = isoToSlackTs(until);
-  const threads: DiscoveredThread[] = [];
-  const unreadable: string[] = [];
-  let capped = false;
-  if (oldest >= latest) return { threads, unreadable, capped };
-  for (const channel of channels) {
-    check();
-    const history = await scanHistory(deps.slack, channel.id, [{ oldest, latest }], budget);
-    threads.push(...selectWindowThreads(channel.id, history.messages, since));
-    if (history.failure !== null) unreadable.push(channel.name);
-    capped ||= history.pageCapHit;
-  }
-  return { threads, unreadable, capped };
-}
-
-async function loadThread(deps: PipelineDeps, run: ActiveRun, channelId: string, rootTs: string) {
+async function loadThread(
+  deps: PipelineDeps, run: ActiveRun, channelId: string, rootTs: string,
+  options: { affectsWindow: boolean; onDeleted: () => void; slackBefore?: string; include: (value: ThreadObservation) => boolean },
+) {
   const result = await observe(deps, run, threadSubject(channelId, rootTs), () =>
-    observeThread(deps.slack, channelId, rootTs, { maxPages: deps.limits.slack.pageCapPerRun }));
+    observeThread(deps.slack, channelId, rootTs, { maxPages: deps.limits.slack.pageCapPerRun, ...(options.slackBefore ? { before: options.slackBefore } : {}) }), options);
   if (!result) return null;
   deps.cache.threads.set(threadKey(channelId, rootTs), result.value.messages);
   return { channelId, rootTs, ...result.value, observationNo: result.observationNo };
@@ -47,33 +31,52 @@ type ReadThread = NonNullable<Awaited<ReturnType<typeof loadThread>>>;
 export async function readDiscussions(
   deps: PipelineDeps,
   run: ActiveRun,
+  discovery: Discovery,
   refs: readonly { channelId: string; rootTs: string }[] = [],
-  discovered?: Awaited<ReturnType<typeof discoverThreads>>,
 ) {
-  const { since, until } = run.snapshot.window;
-  const discovery = discovered ?? await discoverThreads(deps, since, until, () => run.check());
   run.check();
   if (discovery.capped) run.reasons.add('slack_history_too_long');
   if (discovery.unreadable.length > 0) {
     run.reasons.add('slack_unreachable');
     if (run.snapshot.kind === 'scan') {
-      run.snapshot.notices.push({ kind: 'channels_unreadable', channels: discovery.unreadable, label: label('decisions.channels_unreadable', { channels: discovery.unreadable.join(', ') }) });
+      const channels = [...discovery.unreadable];
+      run.snapshot.notices.push({ kind: 'channels_unreadable', channels, label: label('decisions.channels_unreadable', { channels: channels.join(', ') }) });
     }
   }
   const allowed = new Set(deps.sources.slack.channels.filter((ch) => ch.whitelisted).map((ch) => ch.id));
-  const subjects = new Map<string, { channelId: string; rootTs: string }>();
+  const window = new Map<string, { channelId: string; rootTs: string }>();
   for (const item of [...discovery.threads, ...refs]) {
-    if (allowed.has(item.channelId)) subjects.set(threadKey(item.channelId, item.rootTs), item);
+    if (allowed.has(item.channelId)) window.set(threadKey(item.channelId, item.rootTs), item);
   }
+  const known = deps.queries.getKnownDecisionThreads().filter((thread) => allowed.has(thread.channelId));
+  const exceptions = new Set([...known, ...refs].map(({ channelId, rootTs }) => threadKey(channelId, rootTs)));
+  const { since, until } = run.snapshot.window;
+  const upper = isoToSlackTs(until);
+  const ambiguous = new Set(discovery.threads.filter((thread) => !thread.createdInWindow && hasRepliesAfterWindow(thread, until)).map(({ channelId, rootTs }) => threadKey(channelId, rootTs)));
+  const ordered = [...window.values()].sort((a, b) => a.rootTs.localeCompare(b.rootTs) || a.channelId.localeCompare(b.channelId));
+  ordered.push(...known.filter((thread) => !window.has(threadKey(thread.channelId, thread.rootTs))).slice(0, deps.limits.slack.knownThreadBudget));
+
   const threads: ReadThread[] = [];
-  for (const { channelId, rootTs } of [...subjects.values()].sort((a, b) => a.rootTs.localeCompare(b.rootTs) || a.channelId.localeCompare(b.channelId))) {
-    const thread = await loadThread(deps, run, channelId, rootTs);
+  const refreshed = new Set<string>();
+  for (const { channelId, rootTs } of ordered) {
+    const key = threadKey(channelId, rootTs);
+    const thread = await loadThread(deps, run, channelId, rootTs, {
+      affectsWindow: window.has(key),
+      ...(exceptions.has(key) ? {} : { slackBefore: upper }),
+      onDeleted: () => refreshed.add(key),
+      include: (read) => read.kind !== 'observed' || exceptions.has(key) || !ambiguous.has(key) || repliesInWindow(read.messages, since, until).length > 0,
+    });
     if (thread?.messages.length) threads.push(thread);
+    if (thread) refreshed.add(key);
   }
-  if (!discovery.capped && discovery.unreadable.length === 0 && !run.reasons.has('slack_unreachable')) {
-    run.snapshot.coverage.slackThreadsSince = since;
-    run.snapshot.coverage.labels = [label('catchup.slack_coverage', { date: since.slice(0, 10) })];
+  const count = known.filter((thread) => refreshed.has(threadKey(thread.channelId, thread.rootTs))).length;
+  const { coverage } = run.snapshot;
+  if (discovery.coverageSince && !run.reasons.has('slack_unreachable')) {
+    coverage.slackThreadsSince = discovery.coverageSince;
+    coverage.labels.push(label('catchup.slack_coverage', { date: discovery.coverageSince.slice(0, 10) }));
   }
+  if (known.length > 0) coverage.knownThreads = { refreshed: count, total: known.length };
+  if (count < known.length) coverage.labels.push(label('catchup.known_threads', { refreshed: count, total: known.length }));
   return threads;
 }
 

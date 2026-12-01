@@ -3,23 +3,19 @@ import type { Clock } from '#shared/clock.ts';
 import type { RunSnapshot } from '#shared/dto/runs.ts';
 import { STAGES_BY_RUN_KIND, type PartialReason, type StageName } from '#shared/enums.ts';
 import { label } from '#shared/vocabulary.ts';
+import { partialNotice } from '../queries/runNotices.ts';
 import type { CapturedState, FinishRunInput, PipelineCommands } from '../commands/pipeline-api.ts';
 import type { Queries } from '../queries/api.ts';
 
 export type RunFocus = 'catchup' | 'scan';
 type TerminalStatus = FinishRunInput['status'];
 
-const partialLabels = {
-  slack_unreachable: 'partial.slack_unreachable',
-  github_unreachable: 'partial.github_unreachable',
-  slack_history_too_long: 'partial.slack_history_too_long',
-  newer_results_arrived: 'partial.newer_results',
-} as const;
-
 export class ActiveRun {
   readonly controller = new AbortController();
   readonly reasons = new Set<PartialReason>();
   limitedContext = false;
+  continuationStartBound: string | null = null;
+  onFinish?: () => void;
   readonly cardIds: string[] = [];
   readonly assessmentIds: number[] = [];
   readonly timings: Record<string, number> = {};
@@ -84,14 +80,10 @@ export function createRunRegistry(deps: { clock: Clock; queries: Queries; comman
     snapshot.status = status;
     snapshot.finishedAt = now;
     const reasons = [...run.reasons];
-    if (status === 'partial') {
-      const next = snapshot.taskId === null ? null : deps.queries.getCursor(run.personaId, snapshot.taskId)?.windowStart ?? null;
-      snapshot.notices.push({
-        kind: 'partial',
-        reasons,
-        nextCatchupFrom: next,
-        lines: [...reasons.map((reason) => label(partialLabels[reason])), ...(next ? [label('partial.nothing_skipped', { date: next.slice(0, 10) })] : [])],
-      });
+    if (status === 'partial' && reasons.length > 0) {
+      const next = snapshot.taskId === null ? null : snapshot.window.kind === 'custom'
+        ? snapshot.window.since : deps.queries.getCursor(run.personaId, snapshot.taskId)?.windowStart ?? null;
+      snapshot.notices.push(partialNotice(reasons, next));
     }
     const key = keyFor(run);
     if (active.get(key) === run) active.delete(key);
@@ -102,7 +94,7 @@ export function createRunRegistry(deps: { clock: Clock; queries: Queries; comman
       taskId: snapshot.taskId,
       epoch: snapshot.epoch,
       status,
-      cursor: { runKind: snapshot.kind, windowKind: snapshot.window.kind, upperBound: snapshot.window.until, fullCoverage: status === 'ready', discarded: run.reasons.has('newer_results_arrived'), continuationStartBound: null },
+      cursor: { runKind: snapshot.kind, windowKind: snapshot.window.kind, upperBound: snapshot.window.until, fullCoverage: status === 'ready', discarded: run.reasons.has('newer_results_arrived'), continuationStartBound: run.continuationStartBound },
       coverage: snapshot.coverage,
       view: snapshot.taskId === null ? null : { cardIds: run.cardIds, pinnedAssessmentIds: run.assessmentIds },
       explainPin: null,
@@ -111,17 +103,21 @@ export function createRunRegistry(deps: { clock: Clock; queries: Queries; comman
       totals: { cards: run.cardIds.length, threads: snapshot.scan?.threadsRead ?? 0 },
     });
     if (!result.ok) snapshot.status = 'failed';
+    else if (status === 'ready' || status === 'partial') run.onFinish?.();
   }
 
   return {
-    start(personaId: string, taskId: number | null, kind: RunFocus, since: string | undefined, work: (run: ActiveRun) => Promise<void>) {
+    start(
+      personaId: string, taskId: number | null, kind: RunFocus, since: string | undefined, work: (run: ActiveRun) => Promise<void>,
+      automaticSince?: string,
+    ) {
       if (closed) throw new Error('The pipeline is closed.');
       prune();
       const settings = deps.queries.getSettings();
       const runId = randomUUID();
       const now = deps.clock.now();
       const windowKind = since === undefined ? 'automatic' : 'custom';
-      const admitted = deps.commands.beginRun({ ...settings, runId, personaId, taskId, kind, windowKind, customSince: since ?? null, upperBound: now });
+      const admitted = deps.commands.beginRun({ ...settings, runId, personaId, taskId, kind, windowKind, customSince: since === undefined ? automaticSince ?? null : new Date(since).toISOString(), upperBound: now });
       if (!admitted.ok) return admitted;
       const run = new ActiveRun({
         runId, kind, taskId, status: 'running', epoch: settings.epoch,

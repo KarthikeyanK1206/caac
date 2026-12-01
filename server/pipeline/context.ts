@@ -28,15 +28,22 @@ type ObservationRead = Omit<Extract<ObservationOutcome, { kind: 'observed' }>, '
 
 export async function observe<T extends ObservationRead>(
   deps: PipelineDeps, run: ActiveRun, subject: SubjectRef, fetch: () => Promise<T>,
+  options: { affectsWindow?: boolean; onDeleted?: () => void; include?: (value: T) => boolean; slackBefore?: string } = {},
 ): Promise<{ value: Extract<T, { kind: 'observed' }>; observationNo: number } | null> {
   run.check();
-  const prior = deps.queries.getCurrentObservation(subject)?.observationNo ?? null;
+  const prior = deps.queries.getCurrentObservation(subject);
   const value = await fetch();
   run.check();
+  if (options.include && !options.include(value)) return null;
+  const before = options.slackBefore;
+  if (value.kind === 'observed' && before && Object.keys(prior?.messageDigests ?? {}).some((ts) => ts >= before)) {
+    run.reasons.add('newer_results_arrived');
+    return null;
+  }
   const outcome: ObservationOutcome = value.kind === 'observed' ? {
     kind: value.kind,
     fingerprint: value.fingerprint,
-    expectedObservationNo: prior,
+    expectedObservationNo: prior?.observationNo ?? null,
     ...(value.messageDigests ? { messageDigests: value.messageDigests } : {}),
     ...(value.prState ? { prState: value.prState } : {}),
     ...(value.baseRef ? { baseRef: value.baseRef } : {}),
@@ -47,7 +54,8 @@ export async function observe<T extends ObservationRead>(
     run.reasons.add('newer_results_arrived');
     return null;
   }
-  if (value.kind === 'failed') run.reasons.add(subject.kind === 'slack_thread' ? 'slack_unreachable' : 'github_unreachable');
+  if (value.kind === 'deleted') options.onDeleted?.();
+  if (value.kind === 'failed' && options.affectsWindow !== false) run.reasons.add(subject.kind === 'slack_thread' ? 'slack_unreachable' : 'github_unreachable');
   if (value.kind !== 'observed' || result.value.observationNo === null) return null;
   return { value: value as Extract<T, { kind: 'observed' }>, observationNo: result.value.observationNo };
 }

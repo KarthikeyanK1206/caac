@@ -62,14 +62,16 @@ export function createFixtureSlackPort(world: FixtureWorld, gate: FixtureGate, o
         toError,
       );
     },
-    readThread(channelId, rootTs, cursor) {
+    readThread(channelId, rootTs, cursor, before) {
       return gate.run(
         { port: 'slack', method: 'readThread', channelId, rootTs },
         () => {
           const thread = world.slack.thread(channelId, rootTs);
           if (thread.kind === 'not_yet_posted') throw slackError(NOT_YET_POSTED_CODE, `fixture Slack: ${rootTs} is timed after the clock`);
           if (thread.kind !== 'ok') throw slackError(thread.kind);
-          return page(thread.messages, cursor, threadSize, 'oldest_first');
+          if (before !== undefined) assertSlackTs(before);
+          const messages = before === undefined ? thread.messages : thread.messages.filter((message) => compareSlackTs(message.ts, before) < 0);
+          return page(messages, cursor, threadSize, 'oldest_first');
         },
         toError,
       );
