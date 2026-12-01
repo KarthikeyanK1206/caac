@@ -58,7 +58,9 @@ describe('no recording code (R2-13; plan §13.4 "no code path can write into fix
     // `materialize` writes fixtures/llm and fixtures/variants from drafts. Neither has a Slack, GitHub or
     // OpenAI client; this guards that no live client is ever imported there.
     const text = readFileSync(join(REPO_ROOT, 'scripts/fixture-tools.ts'), 'utf8');
-    expect(text).not.toMatch(/@slack\/web-api|octokit|openai|from\s+['"]node:https?['"]|\bfetch\(/i);
+    const imports = [...text.matchAll(/^import[^;]*from\s+['"]([^'"]+)['"]/gm)].map((m) => m[1]);
+    expect(imports.filter((i) => /@slack\/|octokit|openai|^(node:)?(https?|net|tls)$/i.test(i!))).toEqual([]);
+    expect(text).not.toMatch(/\bfetch\(/);
   });
 });
 

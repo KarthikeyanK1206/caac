@@ -100,10 +100,28 @@ export const createGoldenHarness: HarnessFactory = async () => {
 /** Variants the report-keys run covers. 5b joins after the owner approves UD-30 (plan §13.0). */
 export const REPORT_KEYS_VARIANTS: readonly Variant[] = ['none', '5a'];
 
-/** STUB (tests first). */
-export async function reportKeys(_create: HarnessFactory): Promise<RecordedLlmCall[]> {
-  void fixturePersonas;
-  void loadScenario;
-  void tasksOf;
-  return [];
+/**
+ * Report keys (plan §13.1): run the base scenario once per variant with the draft provider and return
+ * every recorded call; `node scripts/fixture-tools.ts materialize <file>` then writes fixtures/llm and
+ * fixtures/variants named by the real request keys. Every persona's tasks are caught up, then a scan
+ * runs, then the tasks again, so both "a catch-up created the decision" and "a scan created it" paths
+ * (and the known-pair judging that follows a scan, §14.39) are recorded.
+ */
+export async function reportKeys(create: HarnessFactory): Promise<RecordedLlmCall[]> {
+  const scenario = loadScenario();
+  const tasks = fixturePersonas().flatMap((p) => tasksOf(scenario, p.id).map((task) => ({ persona: p.id, task })));
+  const scanner = fixturePersonas()[0]!.id;
+  const calls: RecordedLlmCall[] = [];
+  for (const variant of REPORT_KEYS_VARIANTS) {
+    const harness = await create({ variant, llm: 'drafts' });
+    try {
+      for (const { persona, task } of tasks) await harness.catchup(persona, task);
+      await harness.scan(scanner);
+      for (const { persona, task } of tasks) await harness.catchup(persona, task);
+      calls.push(...harness.llm.calls());
+    } finally {
+      await harness.close();
+    }
+  }
+  return calls;
 }
