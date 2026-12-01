@@ -228,11 +228,14 @@ export function createReadRepo(db: Db): ReadRepo {
         entityId,
       ),
     listAudit(filter) {
-      const where: string[] = [];
-      const params: unknown[] = [];
-      if (filter.entityType !== undefined) (where.push('entity_type = ?'), params.push(filter.entityType));
-      if (filter.entityId !== undefined) (where.push('entity_id = ?'), params.push(filter.entityId));
-      if (filter.actor !== undefined) (where.push('actor = ?'), params.push(filter.actor));
+      const conditions: Array<[string, string | undefined]> = [
+        ['entity_type = ?', filter.entityType],
+        ['entity_id = ?', filter.entityId],
+        ['actor = ?', filter.actor],
+      ];
+      const used = conditions.filter(([, value]) => value !== undefined);
+      const where = used.map(([sql]) => sql);
+      const params = used.map(([, value]) => value);
       return many(`SELECT * FROM audit_event ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY id`, toAudit, ...params);
     },
     countAudit: () => db.prepare('SELECT COUNT(*) FROM audit_event').pluck().get() as number,

@@ -168,8 +168,10 @@ function reading(v: View, s: DecisionState, version: VersionRow, bound: boolean)
   let heading: LabelRef = label('reading.new_ai');
   let byline: LabelRef | null = null;
   if (human && params) {
-    if (human === 'confirmed') (heading = label('reading.confirmed')), (byline = label('reading.confirmed_by', params));
-    else if (human === 'unresolved') heading = label('reading.marked_unresolved_by', params);
+    if (human === 'confirmed') {
+      heading = label('reading.confirmed');
+      byline = label('reading.confirmed_by', params);
+    } else if (human === 'unresolved') heading = label('reading.marked_unresolved_by', params);
     else if (human === 'not_a_decision') heading = label('reading.marked_not_a_decision_by', params);
     else heading = label('reading.marked_superseded_by', { ...params, decision: d.supersededBy! });
   }
