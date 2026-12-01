@@ -202,6 +202,31 @@ describe('security (PC §4.12, design §11)', () => {
     h.clock.advance(2);
     expect((await b.post('/api/admin/session', { adminCode: ADMIN_CODE })).statusCode).toBe(200);
   });
+  it('the Origin must match in scheme too: an https origin to an http request is refused', async () => {
+    const { app } = await apiHarness();
+    const b = new Browser(app);
+    const res = await b.post('/api/session', { accessCode: ACCESS_CODE }, { origin: 'https://localhost' });
+    expect(res.statusCode).toBe(403);
+  });
+
+  it('forwarded headers are ignored unless the peer is a trusted proxy', async () => {
+    const limits = (l: LimitsConfig) => ({ ...l, access: { globalAttemptsPerMinute: 50, perIpAttemptsPerMinute: 2 } });
+    // Untrusted: rotating X-Forwarded-For does not dodge the per-IP cap, and X-Forwarded-Proto does not change the scheme.
+    const open = await apiHarness({ limits });
+    const a = new Browser(open.app, '10.0.0.1');
+    for (let i = 0; i < 2; i++) expect((await a.post('/api/session', { accessCode: 'bad' }, { 'x-forwarded-for': `1.1.1.${i}` })).statusCode).toBe(401);
+    expect((await a.post('/api/session', { accessCode: 'bad' }, { 'x-forwarded-for': '1.1.1.9' })).statusCode).toBe(429);
+    expect((await a.post('/api/session', { accessCode: ACCESS_CODE }, { origin: 'https://localhost', 'x-forwarded-proto': 'https' })).statusCode).toBe(403);
+    // Trusted proxy 10.0.0.1: the client address and the scheme come from its headers.
+    const behind = await apiHarness({ limits, config: { trustedProxies: '10.0.0.1' } });
+    const p = new Browser(behind.app, '10.0.0.1');
+    for (let i = 0; i < 2; i++) expect((await p.post('/api/session', { accessCode: 'bad' }, { 'x-forwarded-for': '1.1.1.1', 'x-forwarded-proto': 'https', origin: 'https://localhost' })).statusCode).toBe(401);
+    expect((await p.post('/api/session', { accessCode: 'bad' }, { 'x-forwarded-for': '1.1.1.1', 'x-forwarded-proto': 'https', origin: 'https://localhost' })).statusCode).toBe(429);
+    expect((await p.post('/api/session', { accessCode: 'bad' }, { 'x-forwarded-for': '2.2.2.2', 'x-forwarded-proto': 'https', origin: 'https://localhost' })).statusCode).toBe(401);
+    // A peer that is not the proxy cannot use the headers.
+    const stranger = new Browser(behind.app, '10.9.9.9');
+    expect((await stranger.post('/api/session', { accessCode: 'bad' }, { 'x-forwarded-proto': 'https', origin: 'https://localhost' })).statusCode).toBe(403);
+  });
 });
 
 describe('health and the SPA', () => {

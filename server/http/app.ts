@@ -29,7 +29,7 @@ export function createApp(deps: AppDeps): FastifyInstance {
     logger: deps.logStream ? { level: 'info', stream: deps.logStream } : false,
     disableRequestLogging: true,
     bodyLimit: 256 * 1024,
-    trustProxy: true,
+    trustProxy: config.trustedProxies === undefined ? false : typeof config.trustedProxies === 'string' ? config.trustedProxies : [...config.trustedProxies],
   });
   app.register(cookie, { secret: config.cookieSecret });
   const attempts = createAttemptLimiter(clock, { global: config.limits.access.globalAttemptsPerMinute, perIp: config.limits.access.perIpAttemptsPerMinute });
@@ -46,7 +46,7 @@ export function createApp(deps: AppDeps): FastifyInstance {
       const origin = request.headers.origin;
       let sameOrigin = false;
       try {
-        sameOrigin = origin !== undefined && new URL(origin).host === request.headers.host;
+        sameOrigin = origin !== undefined && new URL(origin).origin === `${request.protocol}://${request.headers.host}`;
       } catch {
         sameOrigin = false;
       }

@@ -14,6 +14,12 @@ export interface AppConfig {
   readonly cookieSecret: string;
   readonly roster: RosterConfig;
   readonly limits: LimitsConfig;
+  /**
+   * Which peers may set X-Forwarded-For / -Proto (Fastify's `trustProxy`: an IP, CIDR or list). Absent or
+   * false trusts nobody, so `request.ip` is the socket address and the scheme is the socket's. Set it to the
+   * host's proxy only (design §11).
+   */
+  readonly trustedProxies?: string | readonly string[];
   /** The built SPA (client/dist); absent in API tests and development. */
   readonly staticDir?: string;
 }
