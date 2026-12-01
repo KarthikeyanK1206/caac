@@ -4,7 +4,14 @@
 import type { Clock } from '#shared/clock.ts';
 import type { AppMode, EntityType, HumanStatus, RemindPreset, Variant } from '#shared/enums.ts';
 import type { Store } from '../store/db.ts';
-import { notImplemented, type CommandResult } from './result.ts';
+import { runCommand } from './core.ts';
+import { setDecisionStatus } from './human/decisions.ts';
+import { createLink, reviewLink } from './human/links.ts';
+import { createMapping, removeMapping, updateMapping, verifyMapping } from './human/mappings.ts';
+import { reviewItemAction } from './human/reviewItems.ts';
+import { reset } from './reset.ts';
+import type { CommandResult } from './result.ts';
+import { undo } from './undo.ts';
 
 export interface HumanContext {
   readonly personaId: string;
@@ -74,21 +81,25 @@ export interface AdminCommands {
   reset(input: { mode: AppMode; variant: Variant; studyPersonaId: string | null }): CommandResult<{ epoch: number }>;
 }
 
-export function createHumanCommands(_store: Store, _clock: Clock): HumanCommands {
+export function createHumanCommands(store: Store, clock: Clock): HumanCommands {
+  // Every human command: one transaction, the epoch fence, the persona from the session (R2-11).
+  const as = <T>(ctx: HumanContext, body: Parameters<typeof runCommand<T>>[3]) => runCommand(store, clock, { actor: ctx.personaId, epoch: ctx.epoch }, body);
   return {
-    setDecisionStatus: () => notImplemented('setDecisionStatus', 'WP4'),
-    reviewLink: () => notImplemented('reviewLink', 'WP4'),
-    createLink: () => notImplemented('createLink', 'WP4'),
-    reviewItemAction: () => notImplemented('reviewItemAction', 'WP4'),
-    undo: () => notImplemented('undo', 'WP4'),
-    createMapping: () => notImplemented('createMapping', 'WP4'),
-    updateMapping: () => notImplemented('updateMapping', 'WP4'),
-    verifyMapping: () => notImplemented('verifyMapping', 'WP4'),
-    removeMapping: () => notImplemented('removeMapping', 'WP4'),
-    recordStudyEvent: () => notImplemented('recordStudyEvent', 'WP4'),
+    setDecisionStatus: (ctx, input) => as(ctx, (tx) => setDecisionStatus(tx, input)),
+    reviewLink: (ctx, input) => as(ctx, (tx) => reviewLink(tx, input)),
+    createLink: (ctx, input) => as(ctx, (tx) => createLink(tx, input)),
+    reviewItemAction: (ctx, input) => as(ctx, (tx) => reviewItemAction(tx, input)),
+    undo: (ctx, input) => as(ctx, (tx) => undo(tx, input)),
+    createMapping: (ctx, input) => as(ctx, (tx) => createMapping(tx, input)),
+    updateMapping: (ctx, input) => as(ctx, (tx) => updateMapping(tx, input)),
+    verifyMapping: (ctx, input) => as(ctx, (tx) => verifyMapping(tx, input)),
+    removeMapping: (ctx, input) => as(ctx, (tx) => removeMapping(tx, input)),
+    // Study events are ops rows (FR-EV-06): IDs only, no audit row, still behind the epoch fence.
+    recordStudyEvent: (ctx, input) =>
+      as(ctx, (tx) => tx.write.insertStudyEvent({ at: tx.now, sessionId: ctx.sessionId, personaId: ctx.personaId, event: input.event, subjectIds: input.subjectIds })),
   };
 }
 
-export function createAdminCommands(_store: Store, _clock: Clock): AdminCommands {
-  return { reset: () => notImplemented('reset', 'WP4') };
+export function createAdminCommands(store: Store, clock: Clock): AdminCommands {
+  return { reset: (input) => reset(store, clock, input) };
 }

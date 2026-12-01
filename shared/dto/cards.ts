@@ -81,6 +81,7 @@ export const uncertainReadSchema = z.object({
   line: z.number().int().positive(),
   ref: evidenceRefSchema,
 });
+export type UncertainRead = z.infer<typeof uncertainReadSchema>;
 
 export const cardLinkSummarySchema = z.object({
   id: rowIdSchema,
@@ -121,7 +122,8 @@ export const impactCardSchema = z.object({
     status: assessmentStatusSchema,
     classification: classificationSchema,
     classificationChip: classificationChipSchema,
-    certainty: certaintySchema,
+    /** null: no certainty label (Non-breaking, PC §4.5; WP2's classify). */
+    certainty: certaintySchema.nullable(),
     uncertainReasons: z.array(impactUncertainReasonSchema),
     changedElements: z.array(changedElementSchema),
     citations: z.array(citationSchema),
