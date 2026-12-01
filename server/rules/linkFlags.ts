@@ -1,7 +1,6 @@
 // Derived link flags (design §4 `pr_link` notes; V5, X2, OV6-5, V12, DR4-1). Pure.
 // WP2 implements; WP0 fixes the signature.
 import type { LinkFlag, VisibleLinkState } from '#shared/enums.ts';
-import { notImplemented } from './stub.ts';
 
 export interface LinkFlagInput {
   readonly state: VisibleLinkState;
@@ -19,6 +18,24 @@ export interface LinkFlagInput {
   readonly explicitReferenceWithUnrelated: boolean;
 }
 
-export function linkFlags(_input: LinkFlagInput): LinkFlag[] {
-  return notImplemented('linkFlags', 'WP2');
+/** In DR4-1's order: "Decision changed" before "PR changed since rejected"; "signals disagree" last. */
+export function linkFlags(input: LinkFlagInput): LinkFlag[] {
+  const flags: LinkFlag[] = [];
+  const decided = input.state === 'confirmed' || input.state === 'rejected';
+  if (decided && input.decisionChangedSinceDecided) flags.push('decision_changed');
+  const ai = input.aiJudgment;
+  if (
+    input.state === 'rejected' &&
+    input.rejectedAtHeadSha !== null &&
+    input.currentHeadSha !== null &&
+    input.currentHeadSha !== input.rejectedAtHeadSha &&
+    ai !== null &&
+    ai.onCurrentDecisionVersion &&
+    ai.judgedHeadSha === input.currentHeadSha &&
+    ai.scoresSuggestion
+  ) {
+    flags.push('pr_changed_since_rejected');
+  }
+  if (input.explicitReferenceWithUnrelated) flags.push('signals_disagree');
+  return flags;
 }
