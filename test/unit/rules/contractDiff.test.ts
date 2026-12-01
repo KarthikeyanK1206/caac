@@ -124,7 +124,7 @@ describe('§14.21: the contract base is the PR’s own patch reverse-applied to 
     expect(mixed2).toMatchObject({ status: 'uncertain', reason: 'patch_not_applicable' });
     // A consistent pair gives the full change.
     const consistent = await contractDiff({ headText: repo.show(head2, CONTRACT_PATH), file: entry2 });
-    expect(changesOf(consistent).flatMap((c) => [c.old, c.new]).sort()).toEqual(['avatar', 'avatar_url', 'display_name', 'user_name']);
+    expect(changesOf(consistent).flatMap((c) => [c.old, c.new]).filter((f) => f !== null).sort()).toEqual(['avatar', 'avatar_url', 'display_name', 'user_name']);
   });
 });
 

@@ -1,6 +1,7 @@
 // Mapping verification derived at read time (design §4 `component`, §6; R2-16, V1-B, K-2, V-25). Pure.
+// Verifying or unverifying never re-analyzes anything: the label is derived here, so "Dependency not
+// verified" clears as soon as the mapping is verified on its current mapping_version.
 import type { MappingSmState, MappingStatus } from '#shared/enums.ts';
-import { notImplemented } from './stub.ts';
 
 export interface MappingRow {
   readonly mappingStatus: MappingStatus;
@@ -10,11 +11,13 @@ export interface MappingRow {
   readonly removedAt: string | null;
 }
 
-export function mappingState(_mapping: MappingRow): MappingSmState {
-  return notImplemented('mappingState', 'WP2');
+export function mappingState(mapping: MappingRow): MappingSmState {
+  if (mapping.removedAt !== null) return 'removed';
+  if (mapping.outdatedReason !== null) return 'outdated';
+  return mapping.mappingStatus === 'verified' && mapping.verifiedVersion === mapping.mappingVersion ? 'verified' : 'not_verified';
 }
 
 /** Verified only while verified_version = mapping_version and the mapping isn't outdated or removed. */
-export function isMappingVerified(_mapping: MappingRow): boolean {
-  return notImplemented('isMappingVerified', 'WP2');
+export function isMappingVerified(mapping: MappingRow): boolean {
+  return mappingState(mapping) === 'verified';
 }
