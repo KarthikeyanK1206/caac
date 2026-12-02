@@ -21,6 +21,8 @@ export interface AppConfig {
    * host's proxy only (design §11).
    */
   readonly trustedProxies?: string | readonly string[];
+  /** Canonical public HTTPS origin for a dedicated Railway service exposed through the public HTTP edge. */
+  readonly railwayPublicOrigin?: string;
   /** The built SPA (client/dist); absent in API tests and development. */
   readonly staticDir?: string;
 }

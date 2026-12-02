@@ -4,6 +4,7 @@
 // A pinned-revision read (a citation's component commit, an assessment's PR head) reports its outcome
 // only and has no fingerprint, so it can never install one (W2, OV5-5).
 import type { PrState } from '#shared/enums.ts';
+import type { CachedComponent, CachedPull } from './cache.ts';
 import { messageDigests } from './digests.ts';
 import { extractReferencedThreads, readWholeThread, type ReferencedThread } from './discovery.ts';
 import { classifySourceError } from './errors.ts';
@@ -57,13 +58,25 @@ export type PullObservation =
     }
   | { readonly kind: 'failed'; readonly code: string };
 
-export async function observePull(github: GitHubPort, number: number, options: { readonly workspaceDomain: string }): Promise<PullObservation> {
+export async function observePull(github: GitHubPort, number: number, options: {
+  readonly workspaceDomain: string;
+  readonly cached?: CachedPull;
+  readonly listed?: PullDetail;
+}): Promise<PullObservation> {
   try {
-    const pull = await github.getPull(number);
-    const files = await github.listPullFiles(number);
-    const latest = await github.getPull(number);
-    if (latest.updatedAt !== pull.updatedAt || prFingerprint(latest, []) !== prFingerprint(pull, [])) {
-      return { kind: 'failed', code: 'pr_changed_during_read' };
+    // Reuse the patch only after a fresh authorized read confirms both revisions of the same PR.
+    const { cached, listed } = options;
+    const sameRevisions = (pull: PullDetail) => cached?.patchVerified && pull.number === number && pull.baseSha !== undefined
+      && cached.pull.baseSha === pull.baseSha && cached.pull.baseRef === pull.baseRef && cached.pull.headSha === pull.headSha
+      && cached.pull.state === pull.state;
+    const pull = listed && sameRevisions(listed) ? listed : await github.getPull(number);
+    const cachedFiles = sameRevisions(pull) ? cached?.files : undefined;
+    const files = cachedFiles ?? await github.listPullFiles(number);
+    if (!cachedFiles) {
+      const latest = await github.getPull(number);
+      if (latest.updatedAt !== pull.updatedAt || latest.baseSha !== pull.baseSha || prFingerprint(latest, []) !== prFingerprint(pull, [])) {
+        return { kind: 'failed', code: 'pr_changed_during_read' };
+      }
     }
     return {
       kind: 'observed',
@@ -93,10 +106,12 @@ export type ComponentObservation =
   | { readonly kind: 'failed'; readonly code: string };
 
 /** The component's mapped paths at default-branch head. */
-export async function observeComponent(github: GitHubPort, paths: readonly string[]): Promise<ComponentObservation> {
+export async function observeComponent(github: GitHubPort, paths: readonly string[], cached?: CachedComponent): Promise<ComponentObservation> {
   try {
     const head = await github.getDefaultBranchHead();
-    const files = componentFiles(paths, await github.getTree(head.sha));
+    const samePaths = cached?.paths.length === paths.length && paths.every((path, index) => cached.paths[index] === path);
+    const tree = samePaths && cached.headSha === head.sha ? cached.files : await github.getTree(head.sha);
+    const files = componentFiles(paths, tree);
     return {
       kind: 'observed',
       fingerprint: componentFingerprint(files),

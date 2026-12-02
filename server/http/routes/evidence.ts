@@ -11,8 +11,7 @@ import type { Registrar } from '../types.ts';
 const itemSchemas = { impact: impactCardSchema, decision: decisionDetailSchema, link: linkItemSchema, mapping: mappingItemSchema };
 
 export function registerEvidenceRoutes({ define, deps }: Registrar): void {
-  const evidence = deps.pipeline?.evidence;
-  if (!evidence) return;
+  if (!deps.pipeline) return;
   const assertEpoch = (epoch: number) => {
     if (deps.queries.getSettings().epoch !== epoch) throw new HttpError('RESET', 'This session was reset by the facilitator.');
   };
@@ -20,7 +19,7 @@ export function registerEvidenceRoutes({ define, deps }: Registrar): void {
   define('evidence', async ({ params, session }) => {
     const ref = decodeEvidenceRef((params as { ref: string }).ref);
     if (!ref) throw new HttpError('VALIDATION', 'The evidence reference is not valid.');
-    const result = await evidence.get(session!.persona!, ref, session!.epoch);
+    const result = await deps.pipeline!.evidence.get(session!.persona!, ref, session!.epoch);
     assertEpoch(session!.epoch);
     if (!result) throw new HttpError('NOT_FOUND', 'Evidence not found.');
     return result;
@@ -30,7 +29,7 @@ export function registerEvidenceRoutes({ define, deps }: Registrar): void {
     const { itemRef, epoch } = body as z.infer<typeof evidenceRetryRequestSchema>;
     assertEpoch(epoch);
     if (epoch !== session!.epoch) throw new HttpError('RESET', 'This session was reset by the facilitator.');
-    const item = await evidence.retry(session!.persona!, itemRef, epoch);
+    const item = await deps.pipeline!.evidence.retry(session!.persona!, itemRef, epoch);
     assertEpoch(epoch);
     if (!item) throw new HttpError('NOT_FOUND', 'Item not found.');
     return { item: itemSchemas[itemRef.type].parse(item), evidenceState: item.evidenceState, epoch };

@@ -22,17 +22,17 @@ interface Checked {
   readonly output: unknown;
 }
 
-export function validateOutput<T extends LlmTask>(task: T, input: LlmInput<T>, output: unknown, limits: LlmOutputLimits): ValidationResult<T> {
+export function validateOutput<T extends LlmTask>(task: T, input: LlmInput<T>, output: unknown, limits: LlmOutputLimits, live = false): ValidationResult<T> {
   const parsed = LLM_TASK_SCHEMAS[task].output.safeParse(output);
   if (!parsed.success) return { ok: false, errors: schemaIssues(parsed.error) };
 
   let checked: Checked;
   switch (task) {
     case 'extract_decisions':
-      checked = checkExtractDecisions(input as LlmInput<'extract_decisions'>, parsed.data as LlmOutput<'extract_decisions'>, limits);
+      checked = checkExtractDecisions(input as LlmInput<'extract_decisions'>, parsed.data as LlmOutput<'extract_decisions'>, limits, live);
       break;
     case 'explain_impact':
-      checked = checkExplainImpact(input as LlmInput<'explain_impact'>, parsed.data as LlmOutput<'explain_impact'>, limits);
+      checked = checkExplainImpact(input as LlmInput<'explain_impact'>, parsed.data as LlmOutput<'explain_impact'>, limits, live);
       break;
     case 'judge_link':
       checked = checkJudgeLink(input as LlmInput<'judge_link'>, parsed.data as LlmOutput<'judge_link'>, limits);

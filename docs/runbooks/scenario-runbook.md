@@ -321,11 +321,18 @@ These are CAAC's own config and seed data, not Slack or GitHub content.
 
 ## Checklist
 
-- [ ] Three Slack and GitHub accounts (Alex, Priya, Sam); roster recorded
-- [ ] Slack workspace, four channels, read-only app installed, bot invited to `#backend-api`, `#frontend` and `#caac-e1` only
-- [ ] Bot token stored as a secret; revocation date written down
-- [ ] E-1 done in `#caac-e1`; error codes recorded in `docs/experiments/e1-slack-smoke.md`
-- [ ] Threads T1–T5 posted by the right people; T1 and T3 permalinks copied
-- [ ] Owner approved creating `caac-demo-target`; repo, files, issues and PRs A–G created
-- [ ] Read-only single-repo PAT stored as a secret, with an expiry date
-- [ ] CAAC config: roster, whitelists, repo, contract path; baseline seed matches Part E
+- [x] Three Slack and GitHub accounts (Alex, Priya, Sam) recorded in the live roster. The Slack account named `karthik` plays Priya.
+- [x] Slack sandbox configured. The live bot reads `#backend-api` and `#frontend`. The E-1 check used the scratch channel, and `#product-internal` stays excluded.
+- [x] Bot token stored as a secret and planned revocation date recorded in the README.
+- [x] E-1 done in `#caac-e1`. See the [Slack smoke record](../experiments/e1-slack-smoke.md).
+- [x] T1 proposal and Sam's agreement verified in `#backend-api`. Its permalink is attached to PR-A.
+- [x] Sam's ✅ on the T1 proposal verified on December 1. The live reset baseline uses the refreshed T1 fingerprint and proposal digest.
+- [x] T2 proposal and Sam's hesitant reply verified in `#backend-api`.
+- [x] T3 permalink supplied by the owner and attached to PR-C. `#product-internal` is excluded from the live allowlist.
+- [x] T4 standup reminder and icon-set conversation verified in `#backend-api` and `#frontend`.
+- [x] Priya's T5 orders decision verified in `#backend-api`.
+- [x] Sam's written T5 agreement verified in the thread on December 1. The demo PR bodies contain no T5 permalink.
+- [x] Existing private demo repository configured with the owner's approval. The issues and PRs A–G are in place.
+- [x] Read-only single-repo PAT stored as a secret. GitHub returned the expiry header.
+- [ ] Deferred for the Profile and Notifications demo. Merge the Order History baseline PR #5 and noise PRs #7–#9 after owner approval.
+- [ ] Deferred for this demo. Add the Order History mapping for issue #4 to the live baseline after PR #5 lands. The live roster, allowlists, contract path, and mappings for issues #1 and #2 are configured.

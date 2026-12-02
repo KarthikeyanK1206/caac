@@ -20,6 +20,7 @@ export type ValidationCode =
   | 'duplicate_judgment'
   // notes: the output was accepted after a deterministic correction
   | 'downgraded_likely_agreed'
+  | 'unresolved_after_reply'
   | 'dropped_identifier'
   | 'dropped_change'
   | 'deduplicated_next_actions';

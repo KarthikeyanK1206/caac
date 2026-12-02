@@ -75,6 +75,7 @@ export const judgeLinkInputSchema = z.strictObject({
       z.strictObject({
         decision_id: id,
         summary: z.string(),
+        reading_status: z.enum(AI_STATUSES).optional(),
         messages: z.array(z.strictObject({ id, excerpt: z.string() })),
       }),
     )

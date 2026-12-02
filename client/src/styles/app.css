@@ -161,7 +161,9 @@ code, .mono, .excerpt, .ids { font-family: var(--font-code); font-size: var(--fo
 
 /* Decisions table (D11) */
 .decisions-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
-.decisions-table th, .decisions-table td { text-align: left; vertical-align: top; padding: var(--space-3); border-bottom: var(--border-width) solid var(--border); }
+.decisions-table th, .decisions-table td { text-align: left; vertical-align: top; padding: var(--space-3); border-bottom: var(--border-width) solid var(--border); min-width: 0; overflow-wrap: anywhere; }
+/* A chip wider than its column wraps inside the cell instead of running over the next column. */
+.decisions-table .chip { white-space: normal; }
 .decisions-table thead th { font-size: var(--font-size-small); color: var(--text-muted); font-weight: 600; }
 .decisions-table .col-decision { width: 40%; }
 .decisions-table tr[data-selected="true"] th { border-left: 3px solid var(--accent); }
@@ -189,9 +191,9 @@ code, .mono, .excerpt, .ids { font-family: var(--font-code); font-size: var(--fo
 .segmented__option[aria-disabled="true"] { color: var(--text-muted); cursor: not-allowed; }
 
 /* Dependencies */
-.details { display: grid; grid-template-columns: 180px 1fr; gap: var(--space-2) var(--space-4); margin: 0; }
+.details { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: var(--space-2) var(--space-4); margin: 0; }
 .details dt { color: var(--text-muted); }
-.details dd { margin: 0; }
+.details dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .endpoint-row { display: grid; grid-template-columns: 110px 1fr 1fr; gap: var(--space-2); }
 .form { display: flex; flex-direction: column; gap: var(--space-3); }
 .form fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--space-2); }

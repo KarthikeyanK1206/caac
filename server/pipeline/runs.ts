@@ -40,14 +40,18 @@ export class ActiveRun {
 
   stage(name: StageName): void {
     this.check();
-    const active = this.snapshot.stages.find((stage) => stage.status === 'running');
-    if (active) {
-      this.timings[active.name] = Math.round(performance.now() - this.sinceStage);
-      active.status = 'done';
-    }
+    this.finishStage('done');
     const stage = this.snapshot.stages.find((stage) => stage.name === name)!;
     stage.status = 'running';
     this.sinceStage = performance.now();
+  }
+
+  finishStage(status: 'done' | 'failed'): void {
+    const active = this.snapshot.stages.find((stage) => stage.status === 'running');
+    if (active) {
+      this.timings[active.name] = Math.round(performance.now() - this.sinceStage);
+      active.status = status;
+    }
   }
 
   budgetPaused(): void {
@@ -74,8 +78,7 @@ export function createRunRegistry(deps: { clock: Clock; queries: Queries; comman
     const snapshot = run.snapshot;
     if (snapshot.status !== 'running') return;
     const now = deps.clock.now();
-    const stage = snapshot.stages.find((item) => item.status === 'running');
-    if (stage) stage.status = status === 'failed' || status === 'aborted' || status === 'superseded' ? 'failed' : 'done';
+    run.finishStage(status === 'failed' || status === 'aborted' || status === 'superseded' ? 'failed' : 'done');
     if (status === 'ready' || status === 'partial') {
       const done = snapshot.stages.at(-1)!;
       done.status = 'done';

@@ -1,6 +1,6 @@
 // The raw TTL cache (plan §8 step 8; design §3; C9, NFR-PR-03): Slack threads and GitHub PRs in memory
 // only, never written anywhere, cleared on reset. Expiry is lazy (checked on read): no timers (INV-16).
-import type { ClockPort, PullDetail, PullFile, SlackMessage } from './ports.ts';
+import type { ClockPort, FileAtRef, PullDetail, PullFile, SlackMessage } from './ports.ts';
 
 export interface TtlCache<V> {
   /** The value while younger than the TTL; an expired entry is dropped. */
@@ -48,13 +48,22 @@ export function createTtlCache<V>(options: { readonly clock: ClockPort; readonly
 export interface CachedPull {
   readonly pull: PullDetail;
   readonly files: readonly PullFile[];
+  readonly contract?: FileAtRef;
+  readonly patchVerified?: true;
 }
 
-/** Raw content per thread and per PR. */
+export interface CachedComponent {
+  readonly headSha: string;
+  readonly paths: readonly string[];
+  readonly files: readonly FileAtRef[];
+}
+
+/** Raw content per thread, PR and component. */
 export interface RawCache {
   readonly threads: TtlCache<readonly SlackMessage[]>;
   readonly wholeThreads: TtlCache<true>;
   readonly pulls: TtlCache<CachedPull>;
+  readonly components: TtlCache<CachedComponent>;
   /** Called by reset (design §9 item 5). */
   clear(): void;
 }
@@ -65,14 +74,17 @@ export function createRawCache(options: { readonly clock: ClockPort; readonly tt
   const threads = createTtlCache<readonly SlackMessage[]>({ clock: options.clock, ttlMs });
   const wholeThreads = createTtlCache<true>({ clock: options.clock, ttlMs });
   const pulls = createTtlCache<CachedPull>({ clock: options.clock, ttlMs });
+  const components = createTtlCache<CachedComponent>({ clock: options.clock, ttlMs });
   return {
     threads,
     wholeThreads,
     pulls,
+    components,
     clear() {
       threads.clear();
       wholeThreads.clear();
       pulls.clear();
+      components.clear();
     },
   };
 }

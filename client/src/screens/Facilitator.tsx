@@ -109,14 +109,17 @@ function Panel({ initial }: { initial: AdminState }) {
         <div className="radio-row">
           {state.availableModes.map((m) => (
             <label key={m}>
-              <input type="radio" name="mode" value={m} checked={mode === m} onChange={() => setMode(m)} /> {tk(`admin.mode.${m}`)}
+              <input type="radio" name="mode" value={m} checked={mode === m} onChange={() => {
+                setMode(m);
+                if (m === 'live') setVariant('none');
+              }} /> {tk(`admin.mode.${m}`)}
             </label>
           ))}
         </div>
       </fieldset>
       <label className="field">
         {t('admin.variant')}
-        <select value={variant} onChange={(e) => setVariant(e.target.value as Variant)}>
+        <select value={variant} disabled={mode === 'live'} onChange={(e) => setVariant(e.target.value as Variant)}>
           {VARIANTS.map((v) => (
             <option key={v} value={v}>
               {tk(`admin.variant.${v}`)}

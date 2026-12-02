@@ -5,7 +5,8 @@ import { buildExplainImpactInput } from '../llm/inputs/explainImpact.ts';
 import { applyDroppedExplanation, cardIdFor } from '../queries/cards.ts';
 import type { AssessmentSuggestion } from '../commands/pipeline-api.ts';
 import type { TaskComponent } from '../queries/api.ts';
-import { findCitations, type ComponentFile } from '../rules/citations.ts';
+import { hasPullRevisions, type FileAtRef, type PullSummary } from '../sources/ports.ts';
+import { findCitations } from '../rules/citations.ts';
 import { assessImpact } from '../rules/classification.ts';
 import { citableEndpoints, citableFields, changedIdentifiers, contractDiff, contractDiffDigest, diffOperation, hunkDigest, operationChanged } from '../rules/contractDiff.ts';
 import { factKey } from '../rules/factKey.ts';
@@ -14,13 +15,22 @@ import { relevance } from '../rules/relevance.ts';
 import { componentSubject, prSubject } from '../rules/subjects.ts';
 import { pullKey } from '../sources/cache.ts';
 import { classifySourceError } from '../sources/errors.ts';
+import { prFingerprint } from '../sources/fingerprints.ts';
 import { observeComponent, observePull } from '../sources/subjects.ts';
 import { observe, publish, type PipelineDeps } from './context.ts';
 import type { ActiveRun } from './runs.ts';
 
-export async function loadPull(deps: PipelineDeps, run: ActiveRun, number: number) {
-  const observation = await observe(deps, run, prSubject(number), () =>
-    observePull(deps.github, number, { workspaceDomain: deps.sources.slack.workspaceDomain }), {
+export async function loadPull(deps: PipelineDeps, run: ActiveRun, number: number, summary?: PullSummary) {
+  const cacheKey = pullKey(number);
+  const cached = deps.cache.pulls.get(cacheKey);
+  const subject = prSubject(number);
+  const listed = summary && hasPullRevisions(summary) && cached?.patchVerified
+    && deps.queries.getCurrentObservation(subject)?.fingerprint === prFingerprint(summary, cached.files) ? summary : undefined;
+  const observation = await observe(deps, run, subject, () =>
+    observePull(deps.github, number, {
+      workspaceDomain: deps.sources.slack.workspaceDomain, ...(cached ? { cached } : {}),
+      ...(listed ? { listed } : {}),
+    }), {
     include: (value) => {
       const changed = value.kind === 'failed' ? value.code === 'pr_changed_during_read'
         : run.snapshot.kind === 'catchup' && value.pull.updatedAt > run.snapshot.window.until;
@@ -30,38 +40,51 @@ export async function loadPull(deps: PipelineDeps, run: ActiveRun, number: numbe
   });
   if (!observation) return null;
   const { value, observationNo } = observation;
-  deps.cache.pulls.set(pullKey(number), { pull: value.pull, files: value.files });
+  deps.cache.pulls.set(cacheKey, { pull: value.pull, files: value.files });
   const path = deps.sources.github.contractPath;
   const file = value.files.find((entry) => entry.path === path || entry.previousPath === path) ?? null;
+  let contract: Awaited<ReturnType<PipelineDeps['github']['getFileAtRef']>> = null;
   let diff;
   try {
-    const head = file === null || file.status === 'removed' ? null : await deps.github.getFileAtRef(file.path, value.pull.headSha);
-    diff = await contractDiff({ file, headText: head?.content ?? null });
+    if (file !== null && file.status !== 'removed') {
+      const previous = value.pull.baseSha !== undefined ? cached?.contract : undefined;
+      contract = previous?.ref === value.pull.headSha && previous.path === file.path
+        ? previous : await deps.github.getFileAtRef(file.path, value.pull.headSha);
+    }
+    diff = await contractDiff({ file, headText: contract?.content ?? null });
   } catch (error) {
     if (classifySourceError(error) === null) throw error;
     run.reasons.add('github_unreachable');
     diff = { status: 'uncertain', reason: 'patch_missing', externalRefs: [] } as const;
   }
   run.check();
+  if (deps.queries.getCurrentObservation(subject)?.observationNo === observationNo) {
+    deps.cache.pulls.set(cacheKey, {
+      pull: value.pull, files: value.files, ...(contract ? { contract } : {}),
+      ...(diff.status !== 'uncertain' ? { patchVerified: true } : {}),
+    });
+  }
   return { ...value, observationNo, diff };
 }
 export type AnalyzedPull = NonNullable<Awaited<ReturnType<typeof loadPull>>>;
 
 export async function loadComponent(deps: PipelineDeps, run: ActiveRun, component: TaskComponent) {
   const subject = componentSubject(component.id);
-  const observation = await observe(deps, run, subject, () => observeComponent(deps.github, component.paths));
+  const cached = deps.mode === 'live' ? deps.cache.components.get(component.id) : undefined;
+  const observation = await observe(deps, run, subject, () => observeComponent(deps.github, component.paths, cached));
   if (!observation) return null;
   const { value, observationNo } = observation;
   const captured = [{ subject, observationNo }];
   if (value.missingPaths.length > 0) {
     publish(deps, run, { mappingsOutdated: [{ componentId: component.id, reason: 'Mapped path is missing at the default branch head.' }] }, captured);
   }
-  const files: ComponentFile[] = [];
+  const files: FileAtRef[] = [];
   for (const entry of value.files) {
     run.check();
     if (entry.blobSha === null) continue;
     try {
-      const file = await deps.github.getFileAtRef(entry.path, value.headSha);
+      const previous = cached?.headSha === value.headSha ? cached.files.find((file) => file.path === entry.path) : undefined;
+      const file = previous ?? await deps.github.getFileAtRef(entry.path, value.headSha);
       if (!file || file.blobSha !== entry.blobSha) {
         run.reasons.add('github_unreachable');
         return null;
@@ -74,12 +97,15 @@ export async function loadComponent(deps: PipelineDeps, run: ActiveRun, componen
     }
   }
   run.check();
+  if (deps.mode === 'live' && deps.queries.getCurrentObservation(subject)?.observationNo === observationNo) {
+    deps.cache.components.set(component.id, { headSha: value.headSha, paths: component.paths, files });
+  }
   const inputSignature = createHash('sha256').update(canonicalJson({
     fingerprint: value.fingerprint,
     mappingVersion: component.mappingVersion,
     rulesVersion: effectiveRulesVersion(deps.rules),
     promptVersion: deps.llm.prompts.explain_impact.version,
-    model: deps.limits.llm.model.fixture,
+    model: deps.llm.model,
   })).digest('hex');
   return { component, headSha: value.headSha, files, captured, missingPaths: value.missingPaths, inputSignature };
 }

@@ -1,5 +1,6 @@
 import type { Clock } from '#shared/clock.ts';
 import type { LimitsConfig, RosterConfig, RulesConfig, SourceBlock } from '#shared/config.ts';
+import type { AppMode } from '#shared/enums.ts';
 import type { CapturedState, ObservationOutcome, PipelineCommands, SubjectRef, SuggestionBatch } from '../commands/pipeline-api.ts';
 import type { LlmGateway } from '../llm/gateway.ts';
 import type { Queries } from '../queries/api.ts';
@@ -12,6 +13,7 @@ import type { ActiveRun } from './runs.ts';
 
 export interface PipelineDeps {
   clock: Clock;
+  mode?: AppMode;
   limits: LimitsConfig;
   roster: RosterConfig;
   rules: RulesConfig;
@@ -25,6 +27,14 @@ export interface PipelineDeps {
   llm: LlmGateway;
 }
 
+/** Wait for sibling work to stop before the run can publish its terminal state. */
+export async function settleAll<const T extends readonly unknown[]>(work: { readonly [K in keyof T]: Promise<T[K]> }): Promise<T> {
+  return (await Promise.allSettled(work)).map((result) => {
+    if (result.status === 'rejected') throw result.reason;
+    return result.value;
+  }) as unknown as T;
+}
+
 export function scopedSources(deps: PipelineDeps, scope: Pick<WindowGuardInput, 'window' | 'trackedPrs' | 'knownThreads' | 'pinnedRefs' | 'assigneeLogins'>) {
   const whitelist = createWhitelist(deps.sources);
   const guard = createWindowGuard({ ...scope, whitelist, lookbackDays: deps.limits.window.lookbackDays });
@@ -36,10 +46,11 @@ type ObservationRead = Omit<Extract<ObservationOutcome, { kind: 'observed' }>, '
 
 export async function observe<T extends ObservationRead>(
   deps: PipelineDeps, run: ActiveRun, subject: SubjectRef, fetch: () => Promise<T>,
-  options: { affectsWindow?: boolean; onDeleted?: () => void; include?: (value: T) => boolean; replyWindow?: SlackReplyWindow } = {},
+  options: { affectsWindow?: boolean; onDeleted?: () => void; include?: (value: T) => boolean; replyWindow?: SlackReplyWindow;
+    expected?: ReturnType<PipelineDeps['queries']['getCurrentObservation']> } = {},
 ): Promise<{ value: Extract<T, { kind: 'observed' }>; observationNo: number } | null> {
   run.check();
-  const prior = deps.queries.getCurrentObservation(subject);
+  const prior = options.expected === undefined ? deps.queries.getCurrentObservation(subject) : options.expected;
   const value = await fetch();
   run.check();
   if (options.include && !options.include(value)) return null;

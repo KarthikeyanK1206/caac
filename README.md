@@ -36,9 +36,13 @@ The offline check runs the production entry point on the container’s loopback,
 
 ## Hosted configuration
 
-Run one instance and attach a persistent volume at `/data` before starting it. Keep the marker on that volume and keep `DATABASE_FILE`, if set, on the same volume. Provide `ACCESS_CODE`, `ADMIN_CODE`, and `SESSION_SECRET` through the host’s secret configuration. Use a signing secret of at least 32 bytes and select a different value for each credential. Terminate TLS at the approved proxy and set `TRUSTED_PROXIES` to its IP or CIDR so the forwarded scheme and client IP are trustworthy.
+Run one instance and attach a persistent volume at `/data` before starting it. Keep the marker on that volume and keep `DATABASE_FILE`, if set, on the same volume. Provide `ACCESS_CODE`, `ADMIN_CODE`, and `SESSION_SECRET` through the host’s secret configuration. Use a signing secret of at least 32 bytes and select a different value for each credential.
 
-The [handover record](docs/experiments/increment-1-acceptance.md) records which checks ran and which require the Slack sandbox or a hosted environment.
+On Railway, use one service in a dedicated environment with a single public HTTPS domain and no public TCP proxy. Set `INGRESS_MODE=railway-edge` and set `PUBLIC_ORIGIN` to that domain's canonical HTTPS origin without a trailing slash. Unset `TRUSTED_PROXIES`. Mutations require the configured `Host` and `Origin`. The existing limiters use the `X-Real-IP` value set by the public edge. Review the ingress design before adding services or other traffic paths to the environment. [Railway ingress design](docs/experiments/e6-host-check.md#increment-1-railway-ingress)
+
+For a host with an explicitly trusted proxy, leave `INGRESS_MODE` and `PUBLIC_ORIGIN` unset. Terminate TLS at the proxy and set `TRUSTED_PROXIES` to its IP or CIDR so the forwarded scheme and client IP are trustworthy.
+
+The hosted fixture runs on Railway Limited Trial. The handover record includes the deployed walkthrough and SQLite persistence checks. [Hosted fixture](https://caac-fixture-production.up.railway.app/) · [Increment 1 handover](docs/experiments/increment-1-acceptance.md)
 
 ## Verification
 
@@ -49,4 +53,4 @@ gitleaks dir --redact .
 gitleaks git --log-opts=--all --redact .
 ```
 
-The live integrations belong to Increment 2. If live AI analysis is enabled later, the LLM provider receives request data and may retain it. The workspace owner plans to revoke the Slack sandbox app’s token seven days after the hosting trial starts. Record the calendar date when the trial begins.
+The [Increment 2 live-data checklist](docs/plans/increment-2-live-data.md) covers sandbox setup and verification. In live mode, OpenAI receives the request data and may retain it under its own [data controls](https://developers.openai.com/api/docs/guides/your-data). The Railway trial started December 1, 2026. The workspace owner plans to revoke the Slack sandbox app’s token on **December 8, 2026**.

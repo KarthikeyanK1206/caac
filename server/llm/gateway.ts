@@ -11,12 +11,12 @@
 // IDs, counts and codes only, never prompt or output content (design §11).
 import { Buffer } from 'node:buffer';
 import { canonicalJson } from '#shared/canonical.ts';
+import { createLimiter } from '#shared/concurrency.ts';
 import type { LimitsConfig, RulesConfig } from '#shared/config.ts';
 import type { LlmTask } from '#shared/enums.ts';
 import { LLM_TASK_SCHEMAS, strictJsonSchema, type LlmInput, type LlmOutput } from '#shared/llm/schemas.ts';
 import type { SpendCommands } from '../commands/spend-api.ts';
 import type { BuiltInput } from './inputs/types.ts';
-import { createLimiter } from './limiter.ts';
 import { createPrompts, retrySystemPrompt, type PromptSet } from './prompts/index.ts';
 import { LlmProviderError, type LlmErrorKind, type LlmProvider, type LlmResponse } from './providers/provider.ts';
 import { redactStrings } from './redact.ts';
@@ -100,6 +100,7 @@ export interface CallOptions {
 }
 
 export interface LlmGateway {
+  readonly model: string;
   readonly prompts: PromptSet;
   /** What a call would key and send; also used to compute fixture names (plan §13.1 "report keys"). */
   prepare<T extends LlmTask>(built: BuiltInput<T>): PreparedRequest<T>;
@@ -257,18 +258,19 @@ export function createLlmGateway(config: GatewayConfig): LlmGateway {
         const providerError = error instanceof LlmProviderError ? error : null;
         // Unknown errors, and an abort while waiting, are treated as dispatched: the reservation stays
         // counted (V-23), and a late answer is ignored.
-        const codes = providerError && !providerError.dispatched ? settle({ inputTokens: 0, outputTokens: 0 }, latencyMs, 'error') : [];
+        const usage = providerError?.usage ?? (providerError && !providerError.dispatched ? { inputTokens: 0, outputTokens: 0 } : undefined);
+        const codes = usage ? settle(usage, latencyMs, 'error') : [];
         if (options.signal?.aborted) {
-          record('aborted', { ledgerId, latencyMs, codes });
+          record('aborted', { ledgerId, latencyMs, ...usage, codes });
           return { kind: 'failed', reason: 'aborted', called: true };
         }
         const kind = providerError?.kind ?? 'transient';
-        record(kind === 'invalid_output' ? 'invalid' : 'error', { ledgerId, latencyMs, codes: [kind, ...codes] });
+        record(kind === 'invalid_output' ? 'invalid' : 'error', { ledgerId, latencyMs, ...usage, codes: [kind, ...codes] });
         if (kind === 'invalid_output') return { kind: 'invalid', errors: [{ code: 'schema', detail: 'the answer was not JSON that matches the response schema' }] };
         return { kind: 'failed', reason: kind, called: true };
       }
 
-      const validation = validateOutput(task, prepared.input, response.output, config.rules.llmOutput);
+      const validation = validateOutput(task, prepared.input, response.output, config.rules.llmOutput, config.provider.name === 'live');
       const outcome = validation.ok ? 'ok' : 'invalid';
       const settleCodes = settle(response.usage, response.latencyMs, outcome);
       record(outcome, {
@@ -361,5 +363,5 @@ export function createLlmGateway(config: GatewayConfig): LlmGateway {
     inFlight.clear();
   };
 
-  return { prompts, prepare, call, clearCache };
+  return { model: config.model, prompts, prepare, call, clearCache };
 }

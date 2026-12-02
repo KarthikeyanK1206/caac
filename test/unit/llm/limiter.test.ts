@@ -1,6 +1,6 @@
 // The concurrency limiter behind the gateway's LLM limit (design §9 item 10).
 import { describe, expect, it } from 'vitest';
-import { createLimiter } from '../../../server/llm/limiter.ts';
+import { createLimiter } from '#shared/concurrency.ts';
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 

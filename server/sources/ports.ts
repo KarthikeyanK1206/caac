@@ -25,7 +25,13 @@ export interface PullDetail extends PullSummary {
   readonly headSha: string;
   /** The base branch the PR targets or was merged into (UD-20, X8). */
   readonly baseRef: string;
+  readonly baseSha?: string;
   readonly merged: boolean;
+}
+
+/** Live listings can include a complete PR revision from the same authorized request. */
+export function hasPullRevisions(pull: PullSummary): pull is PullDetail & { readonly baseSha: string } {
+  return 'headSha' in pull && 'baseSha' in pull && typeof pull.baseSha === 'string' && 'body' in pull;
 }
 
 export interface PullFile {

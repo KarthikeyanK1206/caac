@@ -91,6 +91,37 @@ export function createPrompts(limits: RulesConfig['llmOutput']): PromptSet {
   };
 }
 
+/** Live prompts have their own versions so revised instructions never change fixture replay keys. */
+export function createLivePrompts(limits: RulesConfig['llmOutput']): PromptSet {
+  const base = createPrompts(limits);
+  return {
+    ...base,
+    explain_impact: {
+      version: 'explain_impact@4',
+      system: task([
+        'Write one plain-English sentence under 120 characters about the verified contract change and its effect on the component.',
+        'Use changed_elements as the source of every field name in the sentence. A field name is a standalone word, without a receiver, dot prefix, path, or code expression.',
+        'For a rename with a citation, use this form: "The component reads OLD, which the response replaces with NEW." Substitute only the bare field names from old and new.',
+        'For an addition without a citation, describe the field being added. Use uncertain_reads only as possible mentions.',
+        'Use excerpts to tell whether a cited line reads the old field. Do not quote excerpts, file names, input property labels, or line numbers in the sentence.',
+        'Do not state a PR state or an impact classification.',
+        'Set cited_ids to at least one changed element or applicable citation ID. Use the allowed advisory next_actions only.',
+      ]),
+    },
+    judge_link: {
+      version: 'judge_link@3',
+      system: task([
+        'Compare the API behavior described in each decision to the verified pr.changed_elements.',
+        'Apply these rules in order:',
+        '1. Return unrelated when a PR changes a different field, or when it only changes CSV formatting and the decision is about the API response. A common endpoint alone does not make it related.',
+        '2. If the changed API behavior matches exactly, return implements when reading_status is likely_agreed, and related when it is proposal or unresolved.',
+        '3. Otherwise return related for partial overlap, or unclear when the available facts do not establish a match.',
+        'Provide one judgment per decision, with its decision_id, the agreement, evidence_ids from the input, and a rationale under 100 characters.',
+      ]),
+    },
+  };
+}
+
 /** At most this many errors, each at most this long, go back to the model on the retry. */
 const MAX_RETRY_ERRORS = 10;
 const MAX_ERROR_CHARS = 200;

@@ -15,7 +15,7 @@ import type { SourceBlock } from '#shared/config.ts';
 import { threadKey } from './cache.ts';
 import { clampLookback, extractReferencedThreads, MAX_LOOKBACK_DAYS } from './discovery.ts';
 import { NOT_WHITELISTED_CODE, slackError } from './errors.ts';
-import type { GitHubPort, SlackPort } from './ports.ts';
+import { hasPullRevisions, type GitHubPort, type SlackPort } from './ports.ts';
 import { addDays, compareSlackTs, isoToSlackTs } from './slackTime.ts';
 
 export { MAX_LOOKBACK_DAYS, NOT_WHITELISTED_CODE };
@@ -233,7 +233,13 @@ export function guardPortsForRun(
       },
       async listPullsUpdatedSince(since) {
         if (!guard.allowsPullListing(since)) throw outsideWindow(`PRs updated since ${since}`);
-        return guard.admitCandidatePulls(await github.listPullsUpdatedSince(since));
+        const pulls = guard.admitCandidatePulls(await github.listPullsUpdatedSince(since));
+        for (const pull of pulls) {
+          if (!hasPullRevisions(pull)) continue;
+          guard.admitRefs([pull.headSha]);
+          guard.admitReferencedThreads(pull.number, extractReferencedThreads([pull.title, pull.body], whitelist.workspaceDomain));
+        }
+        return pulls;
       },
       async getPull(number) {
         if (!guard.allowsPull(number)) throw outsideWindow(`PR #${number}`);

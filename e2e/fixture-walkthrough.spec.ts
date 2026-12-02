@@ -27,7 +27,8 @@ async function checkAxe(page: Page) {
 test('keyboard catch-up shows real evidence, saves a review, and survives reload', async ({ page }) => {
   await signIn(page);
   const task = page.getByRole('combobox', { name: 'Catch-up' });
-  await expect(task.getByRole('option', { name: /^#1 / })).toBeAttached();
+  await expect(task.locator('option:checked')).toHaveText('Select a task');
+  await expect(task.getByRole('option', { name: '#1 Build profile settings component', exact: true })).toBeAttached();
   await expect(task).toBeFocused();
   await task.press('ArrowDown');
   await expect(task).toHaveValue('1');
@@ -274,4 +275,32 @@ test('T4 announces a Partial catch-up result and offers one Refresh', async ({ p
   await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toHaveCount(1);
   await expect(page.getByRole('main')).toBeVisible();
   await expect(page.getByRole('navigation')).toBeVisible();
+});
+
+/** Count the nodes under `inner` whose right edge passes the right edge of the nearest `outer` container. */
+async function countOutside(page: Page, outer: string, inner: string): Promise<number> {
+  let outside = 0;
+  for (const container of await page.locator(outer).all()) {
+    const box = await container.boundingBox();
+    for (const node of await container.locator(inner).all()) {
+      const nodeBox = await node.boundingBox();
+      if (box && nodeBox && nodeBox.x + nodeBox.width > box.x + box.width + 0.5) outside += 1;
+    }
+  }
+  return outside;
+}
+
+test('layout at 1440 px: decision chips stay in their columns and mapping paths stay in the panel', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await signIn(page);
+  await page.getByRole('link', { name: 'Decisions & links' }).click();
+  await page.getByRole('button', { name: 'Scan discussions' }).click();
+  await page.getByRole('button', { name: /^DEC-1/ }).click();
+  await expect(page.getByRole('complementary')).toBeVisible();
+  expect(await countOutside(page, '.decisions-table td', '.chip')).toBe(0);
+
+  await page.getByRole('link', { name: 'Dependencies' }).click();
+  await page.getByRole('button', { name: /NotificationPreferences/ }).click();
+  await expect(page.getByText('frontend/src/components/NotificationPreferences.tsx')).toBeVisible();
+  expect(await countOutside(page, '.list-detail__detail', '.details code')).toBe(0);
 });

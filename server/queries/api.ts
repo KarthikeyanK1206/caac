@@ -3,7 +3,7 @@
 // here; the pipeline reads its run inputs here. WP4 implements; WP0 fixes the signatures.
 import { partialNotice } from './runNotices.ts';
 import type { Clock } from '#shared/clock.ts';
-import type { AppMode, EntityType, HttpMethod, PrState, QueueItemType, QueueTab, SubjectKind, Variant } from '#shared/enums.ts';
+import type { AiStatus, AppMode, EntityType, HttpMethod, PrState, QueueItemType, QueueTab, SubjectKind, Variant } from '#shared/enums.ts';
 import { ENTITY_TYPES } from '#shared/enums.ts';
 import type { HistoryEvent } from '#shared/dto/history.ts';
 import type { AdminState, adminMetricsSchema } from '#shared/dto/admin.ts';
@@ -97,6 +97,9 @@ export interface DecisionVersionRow {
   readonly rootTs: string;
   readonly summary: string;
   readonly evidenceTs: readonly string[];
+  readonly aiStatus: AiStatus;
+  readonly promptVersion: string;
+  readonly confirmedObservationNo: number | null;
 }
 
 export interface PairToJudge {
@@ -215,8 +218,7 @@ export function createQueries(store: Store, clock: Clock): Queries {
         variant: s.variant,
         epoch: s.epoch,
         studyPersonaId: s.studyPersonaId,
-        // Increment 1 offers fixture mode only (A-9).
-        availableModes: ['fixture'],
+        availableModes: env.availableModes ?? ['fixture'],
         spend: { day, settledUsd: spent.settledUsd, reservedUsd: spent.reservedUsd, capUsd: env.limits.spend.dailyCapUsd },
         warnings: [],
       };
@@ -386,7 +388,14 @@ export function createQueries(store: Store, clock: Clock): Queries {
     getCurrentDecisionVersions() {
       return read.listDecisions().map((d) => {
         const v = read.getVersion(d.currentVersionId!)!;
-        return { id: v.id, decisionId: d.id, versionNo: v.versionNo, channelId: d.channelId, rootTs: d.rootTs, summary: v.summary, evidenceTs: v.evidence.map((e) => e.ts) };
+        const confirmedObservationNo = d.humanStatus === 'confirmed' && d.humanVersionId === v.id
+          ? read.getObservation(v.sourceObservationId)?.observationNo ?? null
+          : null;
+        return {
+          id: v.id, decisionId: d.id, versionNo: v.versionNo, channelId: d.channelId, rootTs: d.rootTs,
+          summary: v.summary, evidenceTs: v.evidence.map((e) => e.ts), aiStatus: v.aiStatus,
+          promptVersion: v.promptVersion, confirmedObservationNo,
+        };
       });
     },
 

@@ -1,6 +1,6 @@
 // Subject reads (plan §8 step 5): what installObservation receives for a thread, a PR and a component;
 // a pinned-revision read reports its outcome only (W2, OV5-5).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { messageDigests } from '../../../server/sources/digests.ts';
 import { componentFiles, componentFingerprint, prFingerprint, threadFingerprint } from '../../../server/sources/fingerprints.ts';
 import { observeComponent, observePull, observeThread, readPinnedFile } from '../../../server/sources/subjects.ts';
@@ -56,6 +56,30 @@ describe('observePull', () => {
     await expect(observePull(github, 99, { workspaceDomain: DOMAIN })).resolves.toEqual({ kind: 'failed', code: '404' });
     control.faults.inject({ port: 'github', method: 'listPullFiles' }, { port: 'github', kind: 'rate_limited', code: '429' }, 1);
     await expect(observePull(github, 10, { workspaceDomain: DOMAIN })).resolves.toEqual({ kind: 'failed', code: '429' });
+  });
+
+  it('reuses verified files after one fresh read of the same base and head, and fetches again when the base changes', async () => {
+    const { github } = makeTestbed();
+    const pull = await github.getPull(10);
+    const files = await github.listPullFiles(10);
+    const cached = { pull: { ...pull, baseSha: sha('a') }, files, patchVerified: true as const };
+    const getPull = vi.fn(async () => cached.pull);
+    const listPullFiles = vi.fn(github.listPullFiles);
+    const port = { ...github, getPull, listPullFiles };
+    const options = { workspaceDomain: DOMAIN, cached };
+
+    await expect(observePull(port, 10, options)).resolves.toMatchObject({ kind: 'observed', files });
+    expect(getPull).toHaveBeenCalledTimes(1);
+    expect(listPullFiles).not.toHaveBeenCalled();
+
+    const listed = { ...cached.pull, title: 'Edited title on the same revision' };
+    await expect(observePull(port, 10, { ...options, listed })).resolves.toMatchObject({ kind: 'observed', pull: { title: listed.title }, files });
+    expect(getPull).toHaveBeenCalledTimes(1);
+
+    getPull.mockResolvedValue({ ...cached.pull, baseSha: sha('b') });
+    await expect(observePull(port, 10, options)).resolves.toMatchObject({ kind: 'observed', files });
+    expect(getPull).toHaveBeenCalledTimes(3);
+    expect(listPullFiles).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -31,11 +31,13 @@ export class LlmProviderError extends Error {
   readonly kind: LlmErrorKind;
   /** Whether the request reached the provider (it then stays charged at its reservation, V-23). */
   readonly dispatched: boolean;
-  constructor(kind: LlmErrorKind, dispatched: boolean, message?: string) {
+  readonly usage: LlmResponse['usage'] | undefined;
+  constructor(kind: LlmErrorKind, dispatched: boolean, message?: string, usage?: LlmResponse['usage']) {
     super(message ?? `LLM ${kind}`);
     this.name = 'LlmProviderError';
     this.kind = kind;
     this.dispatched = dispatched;
+    this.usage = usage;
   }
 }
 

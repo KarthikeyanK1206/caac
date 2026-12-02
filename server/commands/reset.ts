@@ -11,6 +11,7 @@ import type { CommandResult } from './result.ts';
 
 export function reset(store: Store, clock: Clock, input: { mode: AppMode; variant: Variant; studyPersonaId: string | null; expectedEpoch?: number }): CommandResult<{ epoch: number }> {
   const result = runCommand(store, clock, { actor: SYSTEM, epoch: input.expectedEpoch ?? null }, (tx) => {
+    if (input.mode === 'live' && input.variant !== 'none') fail('VALIDATION', 'Planted errors are available in fixture mode.');
     if (input.studyPersonaId !== null && !tx.env.roster.personas.some((p) => p.id === input.studyPersonaId)) {
       fail('VALIDATION', `${input.studyPersonaId} is not a persona.`);
     }

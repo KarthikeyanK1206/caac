@@ -175,7 +175,7 @@ export function CatchUp() {
             event.preventDefault();
             setParams({ task: String(taskList[0]!.id) });
           }}>
-            <option value="" disabled />
+            <option value="" disabled>{t('catchup.select_task')}</option>
             {taskList.map((x) => (
               <option key={x.id} value={x.id}>{`#${x.id} ${x.title}`}</option>
             ))}
@@ -223,7 +223,11 @@ export function CatchUp() {
         </Notice>
       ) : null}
 
-      {taskId && running && !lost ? <StageStrip stages={display?.stages.length ? display.stages : []} /> : null}
+      {taskId && !lost && (running || (task && display === null && !startError && poll.status !== 'error')) ? (
+        <StageStrip stages={display?.stages.length ? display.stages : [
+          { name: 'resolving_task', label: label('stage.resolving_task'), status: 'running' },
+        ]} />
+      ) : null}
 
       {display && !running && display.status === 'failed' ? (
         <div className="stack">

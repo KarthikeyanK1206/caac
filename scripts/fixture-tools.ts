@@ -16,7 +16,7 @@ import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applyPatch, parsePatch, structuredPatch } from 'diff';
 import { z } from 'zod';
-import { baselineSchema, type Baseline } from '#shared/baseline.ts';
+import { fixtureBaselineSchema, type FixtureBaseline } from '#shared/baseline.ts';
 import { canonicalJson } from '#shared/canonical.ts';
 import { rosterConfigSchema, sourcesConfigSchema } from '#shared/config.ts';
 import { JUDGE_AGREEMENTS, LLM_TASKS, VARIANTS, type LlmTask, type Variant } from '#shared/enums.ts';
@@ -198,7 +198,7 @@ export interface Scenario {
   readonly repo: z.infer<typeof repoFixtureSchema>;
   readonly issues: z.infer<typeof issuesFixtureSchema>;
   readonly prs: readonly PrFixture[];
-  readonly baseline: Baseline;
+  readonly baseline: FixtureBaseline;
   /** files/main: the fork point every scenario PR branches from (the runbook's initial commit). */
   readonly mainFiles: ReadonlyMap<string, string>;
   /** files/pr-<n>: each PR's head versions of the files it changes. */
@@ -239,7 +239,7 @@ export function loadScenario(dir = FIXTURES_DIR): Scenario {
     repo: repoFixtureSchema.parse(readJson(join(githubDir, 'repo.json'))),
     issues: issuesFixtureSchema.parse(readJson(join(githubDir, 'issues.json'))),
     prs,
-    baseline: baselineSchema.parse(readJson(join(dir, 'baselines/fixture.json'))),
+    baseline: fixtureBaselineSchema.parse(readJson(join(dir, 'baselines/fixture.json'))),
     mainFiles: readTree(join(filesDir, 'main')),
     prFiles,
   };
@@ -309,7 +309,7 @@ function derivePr(s: Scenario, pr: PrFixture): PrFixture {
   });
 }
 
-function deriveBaseline(s: Scenario): Baseline {
+function deriveBaseline(s: Scenario): FixtureBaseline {
   const b = s.baseline;
   const observations = b.observations.map((o) => {
     if (o.kind !== 'slack_thread') return o;
@@ -331,7 +331,7 @@ function deriveBaseline(s: Scenario): Baseline {
       })),
     };
   });
-  return baselineSchema.parse({ ...b, observations, decisions });
+  return fixtureBaselineSchema.parse({ ...b, observations, decisions });
 }
 
 /** Every file with derived fields, as the tools would write it (paths relative to the fixtures dir). */

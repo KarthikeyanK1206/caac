@@ -5,7 +5,7 @@ import {
   type DiscoveredThread, type SliceRequest,
 } from '../sources/discovery.ts';
 import { addDays, isoToSlackTs, slackTsToIso } from '../sources/slackTime.ts';
-import type { PipelineDeps } from './context.ts';
+import { settleAll, type PipelineDeps } from './context.ts';
 import type { ActiveRun } from './runs.ts';
 
 interface HistoryRange {
@@ -57,16 +57,16 @@ export function createDiscovery(deps: PipelineDeps) {
     const unreadable: string[] = [];
     const pending: HistoryRange[] = [];
     let capped = false;
-    for (const range of requests) {
+    async function readRange(range: HistoryRange) {
       check();
       if (unreadable.includes(range.channelId)) {
         pending.push(range);
-        continue;
+        return;
       }
       if (budget.exhausted) {
         capped = true;
         pending.push(range);
-        continue;
+        return;
       }
       // One Slack page can cover several adjacent slices. Translate its stopping
       // timestamp back into whole unread slices and a single partial slice.
@@ -79,7 +79,7 @@ export function createDiscovery(deps: PipelineDeps) {
       if (history.failure) {
         unreadable.push(range.channelId);
         pending.push(range);
-        continue;
+        return;
       }
       const outcome = history.slices[0];
       if (outcome?.status === 'partial') {
@@ -90,6 +90,13 @@ export function createDiscovery(deps: PipelineDeps) {
       }
       if (outcome?.status === 'unread') pending.push(range);
       capped ||= history.pageCapHit;
+    }
+    // Each channel keeps its own paging order and all histories draw from the same page budget.
+    const distinctChannels = new Set(requests.map(({ channelId }) => channelId)).size === requests.length;
+    if (deps.mode === 'live' && distinctChannels) {
+      await settleAll(requests.map(readRange));
+    } else {
+      for (const range of requests) await readRange(range);
     }
     // Slices removed from pending were covered. A Partial can advertise a
     // covered suffix only if its lookback was covered too.

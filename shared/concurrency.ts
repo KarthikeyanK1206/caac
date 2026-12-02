@@ -1,6 +1,4 @@
-// The gateway's concurrency limit (design §9 item 10: LLM 4, from limits.concurrency.llm). A FIFO
-// counting semaphore: a slot covers one attempt's reservation, dispatch and settlement, so
-// reservations are outstanding only while their attempt is actually in flight.
+// FIFO concurrency limiter for model attempts and source requests (design §9 item 10).
 export interface Limiter {
   /** Resolves with a release function once a slot is free; rejects if `signal` aborts first. */
   acquire(signal?: AbortSignal): Promise<() => void>;

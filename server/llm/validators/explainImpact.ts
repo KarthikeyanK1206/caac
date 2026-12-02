@@ -6,7 +6,7 @@ import { identifierTokens, inputIds, inputText, issue, quote, sentenceCount, unk
 
 type Output = LlmOutput<'explain_impact'>;
 
-export function checkExplainImpact(input: LlmInput<'explain_impact'>, output: Output, limits: LlmOutputLimits) {
+export function checkExplainImpact(input: LlmInput<'explain_impact'>, output: Output, limits: LlmOutputLimits, live = false) {
   const errors: ValidationIssue[] = [];
   const notes: ValidationIssue[] = [];
   const text = output.explanation;
@@ -29,5 +29,28 @@ export function checkExplainImpact(input: LlmInput<'explain_impact'>, output: Ou
   const nextActions = [...new Set(output.next_actions)];
   if (nextActions.length < output.next_actions.length) notes.push(issue('deduplicated_next_actions', 'next_actions listed an action twice'));
 
-  return { errors, notes, output: { ...output, next_actions: nextActions } satisfies Output };
+  let checked: Output = { ...output, next_actions: nextActions };
+  // Describe only the change and verified current reads for single-field changes.
+  if (live && errors.length === 0 && input.changed_elements.length === 1) {
+    const change = input.changed_elements[0]!;
+    if (change.kind === 'added_field' && change.new && !input.citations.length) {
+      const explanation = `The API response adds ${change.new}.`;
+      if (explanation.length <= limits.explainImpactChars) {
+        return { errors, notes, output: { ...checked, explanation, cited_ids: [change.id] } };
+      }
+    }
+    const citation = change.old && input.citations.find((candidate) => candidate.excerpt.split('\n').some((line) => {
+      const match = /^(\d+)\| (.*)$/.exec(line);
+      return match && Number(match[1]) >= candidate.start_line && Number(match[1]) <= candidate.end_line
+        && match[2]!.split(/[^\w$]+/).includes(change.old!);
+    }));
+    if (citation && (change.kind === 'renamed_field' || change.kind === 'removed_field')) {
+      const addition = change.new ? ` The response adds ${change.new}.` : '';
+      const explanation = `The component reads ${change.old}, which the API response removes.${addition}`;
+      if (explanation.length <= limits.explainImpactChars && sentenceCount(explanation) <= limits.explainImpactSentences) {
+        checked = { ...checked, explanation, cited_ids: [change.id, citation.id] };
+      }
+    }
+  }
+  return { errors, notes, output: checked };
 }

@@ -161,6 +161,7 @@ export const VOCABULARY = {
   'signal.semantic_agreement': e('semantic agreement', 'plain', null, 'NFR-TR-04'),
 
   // ── Catch-up screen (§13.3) ───────────────────────────────────────────────────────────────────
+  'catchup.select_task': p('Select a task', 'plain', null, '§13.3 Catch-up task picker'),
   'catchup.pick_task': e('Pick one of your tasks to see what changed since {date}.', 'plain', null, '§13.3 Catch-up, no task picked'),
   'catchup.no_tasks': e('No tasks assigned to {persona} in {repo}.', 'plain', null, '§13.3 Catch-up, no task picked'),
   'catchup.see_all_updates': e('See all updates', 'plain', null, '§13.3'),

@@ -19,7 +19,8 @@ export function parseBaseline(input: unknown): Baseline {
 
 export function loadBaseline(write: WriteRepo, baseline: Baseline, resetAt: string): void {
   const at = (offset: number) => fixtureTime(resetAt, offset);
-  const ts = (ref: { offsetMinutes: number; seq: number }) => fixtureTs(resetAt, ref);
+  const ts = (ref: string | { offsetMinutes: number; seq: number }) =>
+    typeof ref === 'string' ? ref : fixtureTs(resetAt, ref);
 
   for (const c of baseline.components) {
     write.insertComponent({ id: c.id, name: c.name, mappingVersion: c.mappingVersion, at: resetAt });

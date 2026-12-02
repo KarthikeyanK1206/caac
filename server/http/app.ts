@@ -6,6 +6,7 @@ import cookie from '@fastify/cookie';
 import fastifyStatic from '@fastify/static';
 import Fastify, { LogController, type FastifyInstance, type FastifyRequest } from 'fastify';
 import { existsSync } from 'node:fs';
+import { isIP, SocketAddress } from 'node:net';
 import { z } from 'zod';
 import { ROUTES, type RouteName, type RouteSpec } from '#shared/routes.ts';
 import { envelope, HttpError } from './errors.ts';
@@ -26,8 +27,37 @@ const STALE_OK = new Set<RouteName>(['personas', 'selectPersona', 'logout', 'adm
 
 const HSTS = 'max-age=31536000; includeSubDomains';
 
+/** Check raw occurrences because Node can discard a duplicate Host when producing request.headers. */
+function singleHeader(request: FastifyRequest, name: string): string | undefined {
+  const headers = request.raw.rawHeaders;
+  let value: string | undefined;
+  for (let i = 0; i < headers.length; i += 2) {
+    if (headers[i]?.toLowerCase() !== name) continue;
+    if (value !== undefined) return undefined;
+    value = headers[i + 1];
+  }
+  return value;
+}
+
+function railwayClientIp(request: FastifyRequest): string {
+  const address = singleHeader(request, 'x-real-ip');
+  const family = address === undefined || address.includes('%') ? 0 : isIP(address);
+  if (address === undefined || family === 0) throw new HttpError('FORBIDDEN', 'This request is missing a valid edge client address.');
+  if (family === 4) return address;
+  const canonical = new SocketAddress({ address, family: 'ipv6' }).address;
+  return canonical.startsWith('::ffff:') ? canonical.slice(7) : canonical;
+}
+
 export function createApp(deps: AppDeps): FastifyInstance {
   const { config, queries, clock } = deps;
+  let railwayOrigin: URL | null = null;
+  if (config.railwayPublicOrigin !== undefined) {
+    if (config.trustedProxies !== undefined) throw new Error('Unset TRUSTED_PROXIES when using Railway ingress.');
+    railwayOrigin = URL.parse(config.railwayPublicOrigin);
+    if (railwayOrigin?.protocol !== 'https:' || railwayOrigin.origin !== config.railwayPublicOrigin) {
+      throw new Error('Set PUBLIC_ORIGIN to a canonical HTTPS origin without a trailing slash.');
+    }
+  }
   const app = Fastify({
     logger: deps.logStream ? { level: 'info', stream: deps.logStream } : false,
     logController: new LogController({ disableRequestLogging: true }),
@@ -39,6 +69,7 @@ export function createApp(deps: AppDeps): FastifyInstance {
   const caps = { global: config.limits.access.globalAttemptsPerMinute, perIp: config.limits.access.perIpAttemptsPerMinute };
   const attempts = createAttemptLimiter(clock, caps);
   const runs = createAttemptLimiter(clock, caps);
+  const rateLimitIp = (request: FastifyRequest): string => railwayOrigin ? railwayClientIp(request) : request.ip;
 
   const nameOf = (request: FastifyRequest): RouteName | undefined => (request.routeOptions.config as { name?: RouteName }).name;
 
@@ -49,19 +80,15 @@ export function createApp(deps: AppDeps): FastifyInstance {
     const spec: RouteSpec = ROUTES[name];
 
     if (spec.mutation) {
-      const origin = request.headers.origin;
-      let sameOrigin = false;
-      try {
-        sameOrigin = origin !== undefined && new URL(origin).origin === `${request.protocol}://${request.headers.host}`;
-      } catch {
-        sameOrigin = false;
-      }
+      const sameOrigin = railwayOrigin
+        ? singleHeader(request, 'host') === railwayOrigin.host && singleHeader(request, 'origin') === railwayOrigin.origin
+        : request.headers.origin !== undefined && URL.parse(request.headers.origin)?.origin === `${request.protocol}://${request.headers.host}`;
       if (!sameOrigin) throw new HttpError('FORBIDDEN', 'This request did not come from this site.');
       if (spec.body !== undefined && !/^application\/json\s*(;|$)/i.test(request.headers['content-type'] ?? '')) {
         throw new HttpError('VALIDATION', 'Send JSON.');
       }
     }
-    if (ATTEMPT_ROUTES.has(name) && !attempts.admit(request.ip)) throw new HttpError('RATE_LIMITED', 'Too many attempts. Try again in a minute.');
+    if (ATTEMPT_ROUTES.has(name) && !attempts.admit(rateLimitIp(request))) throw new HttpError('RATE_LIMITED', 'Too many attempts. Try again in a minute.');
 
     if (spec.guard === 'public') return;
     const session = readSession(request);
@@ -72,7 +99,7 @@ export function createApp(deps: AppDeps): FastifyInstance {
     if (spec.guard === 'persona') {
       if (session.persona === undefined || !config.roster.personas.some((p) => p.id === session.persona)) throw new HttpError('FORBIDDEN', 'Choose a persona first.');
     }
-    if (spec.rateLimited && !ATTEMPT_ROUTES.has(name) && !runs.admit(request.ip)) {
+    if (spec.rateLimited && !ATTEMPT_ROUTES.has(name) && !runs.admit(rateLimitIp(request))) {
       throw new HttpError('RATE_LIMITED', 'Too many runs. Try again in a minute.');
     }
   });

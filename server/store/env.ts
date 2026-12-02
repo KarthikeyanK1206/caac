@@ -32,6 +32,7 @@ export interface StoreEnv {
   readonly roster: RosterConfig;
   readonly sources: SourcesConfig;
   readonly display: DisplayPort;
+  readonly availableModes?: AppMode[];
   /** The baseline for a mode (fixtures/baselines/<mode>.json); validated by the seed loader. */
   readonly loadBaseline: (mode: AppMode) => unknown;
   /**

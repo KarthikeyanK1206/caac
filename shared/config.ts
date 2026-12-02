@@ -151,10 +151,13 @@ export const limitsConfigSchema = noSecrets(
     llm: z.strictObject({
       /** The model per mode; the fixture model name only names the fixture provider. Live is chosen in E-3. */
       model: z.strictObject({ fixture: z.string().min(1), live: z.string().min(1).optional() }),
+      liveReasoningEffort: z.enum(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']).optional(),
       maxInputTokens: positiveInt,
       maxOutputTokens: z.strictObject({ extract_decisions: positiveInt, explain_impact: positiveInt, judge_link: positiveInt, extract_changes: positiveInt }),
+      liveMaxOutputTokens: z.strictObject({ extract_decisions: positiveInt, explain_impact: positiveInt, judge_link: positiveInt, extract_changes: positiveInt }).optional(),
       /** USD per million tokens, for worst-case reservations (R2-12). */
       pricePerMillionTokens: z.strictObject({ input: z.number().nonnegative(), output: z.number().nonnegative() }),
+      livePricePerMillionTokens: z.strictObject({ input: z.number().positive(), output: z.number().positive() }).optional(),
     }),
     access: z.strictObject({
       /** Access and admin code attempts (PC §4.12); per-IP high enough for a shared campus NAT (design §11). */
