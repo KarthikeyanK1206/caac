@@ -1,6 +1,7 @@
 // The shell (D7, D9): the `</>` mark, the navigation in the approved order with fixed Lucide icons, the
 // Review queue badge (= Needs review, DR3-2), the persona chip (read-only in study sessions, D10), and
-// the main landmark.
+// the main landmark. UI re-skin (docs/plans/ui-reskin-option1.md): the template sidebar with a theme
+// switch, and a top bar with the breadcrumb and the mode pill.
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router';
@@ -11,6 +12,7 @@ import { Icon } from '../components/Icon.tsx';
 import { StatusChip } from '../components/StatusChip.tsx';
 import { tk, t } from '../lib/text.ts';
 import { useApp, useErrorRouter } from './context.tsx';
+import { useTheme } from './theme.ts';
 
 const NAV: Array<{ to: string; key: VocabularyKey; icon: 'history' | 'git-merge' | 'list-checks' | 'network' }> = [
   { to: '/catchup', key: 'nav.catchup', icon: 'history' },
@@ -20,7 +22,7 @@ const NAV: Array<{ to: string; key: VocabularyKey; icon: 'history' | 'git-merge'
 ];
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { api, revision } = useApp();
+  const { api, revision, me } = useApp();
   const location = useLocation();
   const [badge, setBadge] = useState<number | null>(null);
 
@@ -35,29 +37,76 @@ export function Shell({ children }: { children: ReactNode }) {
     };
   }, [api, revision, location.pathname]);
 
+  const current = NAV.find((item) => location.pathname.startsWith(item.to));
   return (
     <div className="shell">
       <header className="sidebar">
-        <div className="brand" data-brand-mark>
-          <Icon name="code-xml" size={28} />
+        <div className="sidebar__inner">
+          <div className="brand">
+            <span className="brand__mark" data-brand-mark>
+              <Icon name="code-xml" size={20} />
+            </span>
+            <span className="brand__name">{t('shell.product')}</span>
+          </div>
+          <p className="sidebar__label">{t('shell.workspace')}</p>
+          <nav className="nav">
+            {NAV.map((item) => (
+              <NavLink key={item.to} to={item.to}>
+                <Icon name={item.icon} size={20} />
+                <span>{tk(item.key)}</span>
+                {item.to === '/review-queue' && badge ? (
+                  <>
+                    {' '}
+                    <span className="badge">{badge}</span>
+                  </>
+                ) : null}
+              </NavLink>
+            ))}
+          </nav>
+          <div className="sidebar__spacer" />
+          <ThemeSwitch />
+          <PersonaChip />
         </div>
-        <nav className="nav">
-          {NAV.map((item) => (
-            <NavLink key={item.to} to={item.to}>
-              <Icon name={item.icon} size={20} />
-              <span>{tk(item.key)}</span>
-              {item.to === '/review-queue' && badge ? (
-                <>
-                  {' '}
-                  <span className="badge">{badge}</span>
-                </>
-              ) : null}
-            </NavLink>
-          ))}
-        </nav>
-        <PersonaChip />
       </header>
-      <main className="main">{children}</main>
+      <main className="shell__body">
+        <div className="topbar">
+          <span className="crumbs">
+            <span>{t('shell.workspace')}</span>
+            {current ? (
+              <>
+                <span className="crumbs__sep" aria-hidden="true" />
+                <strong>{tk(current.key)}</strong>
+              </>
+            ) : null}
+          </span>
+          {me ? (
+            <span className="mode-pill">
+              <span className="mode-pill__dot" aria-hidden="true" />
+              {t(me.mode === 'live' ? 'shell.mode_live' : 'shell.mode_fixture')}
+            </span>
+          ) : null}
+        </div>
+        <div className="main">{children}</div>
+      </main>
+    </div>
+  );
+}
+
+function ThemeSwitch() {
+  const [theme, setTheme] = useTheme();
+  return (
+    <div className="theme-switch">
+      <p className="sidebar__label">{t('shell.appearance')}</p>
+      <div className="theme-switch__options" role="group" aria-label={t('shell.theme_group')}>
+        <button type="button" aria-pressed={theme === 'light'} onClick={() => setTheme('light')}>
+          <Icon name="sun" />
+          {t('shell.theme_light')}
+        </button>
+        <button type="button" aria-pressed={theme === 'dark'} onClick={() => setTheme('dark')}>
+          <Icon name="moon" />
+          {t('shell.theme_dark')}
+        </button>
+      </div>
     </div>
   );
 }
@@ -85,14 +134,19 @@ function PersonaChip() {
   if (locked) {
     return (
       <div className="persona">
-        <span>{me.persona.displayName}</span>
-        <span className="muted small">{me.persona.role}</span>
+        <div className="persona__row">
+          <span className="persona__avatar" aria-hidden="true">{me.persona.displayName.slice(0, 1)}</span>
+          <span className="persona__who">
+            <strong>{me.persona.displayName}</strong>
+            <span>{me.persona.role}</span>
+          </span>
+        </div>
         <StatusChip label={label('session.persona_locked')} />
       </div>
     );
   }
   return (
-    <div className="persona">
+    <div className="persona persona--picker">
       <select
         aria-label={t('enter.choose_persona')}
         value={me.persona.id}

@@ -68,6 +68,14 @@ export const VOCABULARY = {
   'nav.decisions': e('Decisions & links', 'plain', 'git-merge', 'D7'),
   'nav.review_queue': e('Review queue', 'plain', 'list-checks', 'D7'),
   'nav.dependencies': e('Dependencies', 'plain', 'network', 'D7'),
+  'shell.product': p('CAAC', 'plain', null, 'D7 wordmark beside the </> mark (UI-R4)'),
+  'shell.workspace': p('Workspace', 'plain', null, 'UI re-skin (docs/plans/ui-reskin-option1.md §4)'),
+  'shell.appearance': p('Appearance', 'plain', null, 'UI re-skin §4 (UI-R1)'),
+  'shell.theme_group': p('Colour theme', 'plain', null, 'UI re-skin §4 (UI-R1)'),
+  'shell.theme_light': p('Light', 'plain', null, 'UI re-skin §4 (UI-R1)'),
+  'shell.theme_dark': p('Dark', 'plain', null, 'UI re-skin §4 (UI-R1)'),
+  'shell.mode_live': p('Live sandbox', 'plain', null, 'UI re-skin §4'),
+  'shell.mode_fixture': p('Fixture scenario', 'plain', null, 'UI re-skin §4'),
 
   // ── Enter, session and persona (W1, D10) ──────────────────────────────────────────────────────
   'enter.access_code': p('Access code', 'plain', null, 'W1'),

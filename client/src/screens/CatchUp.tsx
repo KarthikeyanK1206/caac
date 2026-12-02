@@ -168,7 +168,12 @@ export function CatchUp() {
   return (
     <div className="stack">
       <div className="screen-head">
-        <h1 id={headingId}>{t('nav.catchup')}</h1>
+        <div className="screen-head__title">
+          <h1 id={headingId}>{t('nav.catchup')}</h1>
+          {display && !running && display.status !== 'failed' && display.updatedAt ? (
+            <p className="freshness">{[t('catchup.updated', { time: fmtTime(display.updatedAt) }), ...(display.coverage?.labels ?? []).map(text)].join(' · ')}</p>
+          ) : null}
+        </div>
         <div className="toolbar">
           <select ref={picker} aria-labelledby={headingId} value={taskId ?? ''} onChange={(e) => setParams(e.target.value ? { task: e.target.value } : {})} onKeyDown={(event) => {
             if (taskId || event.key !== 'ArrowDown' || !taskList.length) return;
@@ -250,9 +255,6 @@ export function CatchUp() {
           )
         : null}
 
-      {display && !running && display.status !== 'failed' && display.updatedAt ? (
-        <p className="freshness">{[t('catchup.updated', { time: fmtTime(display.updatedAt) }), ...(display.coverage?.labels ?? []).map(text)].join(' · ')}</p>
-      ) : null}
 
       {display && !running && task ? <CaughtUp task={task} cards={cards} tasks={taskList} onNext={(id) => setParams({ task: String(id) })} /> : null}
 

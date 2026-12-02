@@ -170,7 +170,9 @@ function Row({ icon, title, children }: { icon: LayoutIcon; title: string; child
   return (
     <section className="card__row">
       <h3>
-        <Icon name={icon} size={20} />
+        <span className={`tile tile--${icon}`}>
+          <Icon name={icon} size={18} />
+        </span>
         {title}
       </h3>
       <div>{children}</div>
@@ -277,7 +279,7 @@ function Discussion({ card }: { card: ImpactCard }) {
 function NextActions({ card }: { card: ImpactCard }) {
   const [shown, setShown] = useState<number | null>(null);
   return (
-    <ul className="stack">
+    <ul className="stack next-actions">
       {card.impact.nextActions.map((next, i) => (
         <li key={next.action}>
           <span>{text(next.label)}</span>

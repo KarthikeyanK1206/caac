@@ -7,6 +7,7 @@ import {
   ArrowRight,
   Check,
   ChevronDown,
+  ChevronsUpDown,
   ChevronUp,
   Circle,
   CircleAlert,
@@ -22,6 +23,7 @@ import {
   Info,
   Lightbulb,
   Link2,
+  Moon,
   ListChecks,
   LoaderCircle,
   Lock,
@@ -29,6 +31,7 @@ import {
   Network,
   OctagonAlert,
   Sparkles,
+  Sun,
   Trash2,
   TriangleAlert,
   X,
@@ -68,6 +71,9 @@ const LAYOUT_ICONS = {
   link: Link2,
   'chevron-down': ChevronDown,
   'chevron-up': ChevronUp,
+  'chevrons-up-down': ChevronsUpDown,
+  sun: Sun,
+  moon: Moon,
 } satisfies Record<string, LucideIcon>;
 export type LayoutIcon = keyof typeof LAYOUT_ICONS;
 
