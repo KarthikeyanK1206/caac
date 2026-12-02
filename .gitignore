@@ -10,3 +10,7 @@ test-results/
 .env.*
 !.env.example
 .DS_Store
+
+# Course materials (instructor lectures, assignment briefs): kept locally, never published
+Knowledge/
+Requirements/
