@@ -68,7 +68,7 @@ export const VOCABULARY = {
   'nav.decisions': e('Decisions & links', 'plain', 'git-merge', 'D7'),
   'nav.review_queue': e('Review queue', 'plain', 'list-checks', 'D7'),
   'nav.dependencies': e('Dependencies', 'plain', 'network', 'D7'),
-  'shell.product': p('CAAC', 'plain', null, 'D7 wordmark beside the </> mark (UI-R4)'),
+  'shell.product': p('InSync', 'plain', null, 'D7 wordmark beside the </> mark (UI-R4)'),
   'shell.workspace': p('Workspace', 'plain', null, 'UI re-skin (docs/plans/ui-reskin-option1.md §4)'),
   'shell.appearance': p('Appearance', 'plain', null, 'UI re-skin §4 (UI-R1)'),
   'shell.theme_group': p('Colour theme', 'plain', null, 'UI re-skin §4 (UI-R1)'),
